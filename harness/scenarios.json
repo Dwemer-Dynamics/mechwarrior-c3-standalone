@@ -1,0 +1,1484 @@
+{
+  "baseline": {
+    "instigator": {"id":"player-controller", "generation":1},
+    "issuerPawn": {"id":"player-mech", "generation":1},
+    "issuerOperational": true,
+    "playerLock": {"id":"hunchback", "generation":1},
+    "nativeAttackTarget": {"id":"hunchback", "generation":1},
+    "reticle": {
+      "hitActor": {"id":"hunchback", "generation":1},
+      "groundHit": null
+    },
+    "contacts": [
+      {
+        "actor": {"id":"hunchback", "generation":1},
+        "chassis": "Hunchback",
+        "attitude": "Hostile",
+        "visibility": "Visible",
+        "alive": true
+      },
+      {
+        "actor": {"id":"atlas-east", "generation":1},
+        "chassis": "Atlas",
+        "attitude": "Hostile",
+        "visibility": "Visible",
+        "alive": true
+      },
+      {
+        "actor": {"id":"atlas-west", "generation":1},
+        "chassis": "Atlas",
+        "attitude": "Hostile",
+        "visibility": "Occluded",
+        "alive": true
+      }
+    ],
+    "lance": [
+      { "squadMemberId": 91, "callsign": "Commander", "pawn": {"id":"player-mech", "generation":1 },
+        "isAi": false,
+        "operational": true
+      },
+      { "squadMemberId": 17, "callsign": "Viper", "pawn": {"id":"viper-mech", "generation":1 },
+        "isAi": true,
+        "operational": true,
+        "fireMode": "WeaponsFree",
+        "hasEcm": true
+      },
+      { "squadMemberId": 42, "callsign": "Javelin Two", "pawn": {"id":"javelin-mech", "generation":1 },
+        "isAi": true,
+        "operational": true,
+        "fireMode": "HoldFire"
+      },
+      { "squadMemberId": 63, "callsign": "Rook", "pawn": {"id":"rook-mech", "generation":1 },
+        "isAi": true,
+        "operational": true,
+        "fireMode": "WeaponsFree"
+      }
+    ],
+    "waypoints": [
+      {"marker":{"id":"bravo","generation":1},"name":"Bravo","location":{"x":4500,"y":-1300,"z":210},"active":true},
+      {"marker":{"id":"old-bravo","generation":1},"name":"Bravo","location":{"x":1800,"y":-900,"z":40},"active":false},
+      {"marker":{"id":"charlie","generation":1},"name":"Charlie","location":{"x":8000,"y":900,"z":200},"active":true}
+    ],
+    "navigation": [
+      {
+        "requested": {"x":4500, "y":-1300, "z":210},
+        "projected": {"x":4510, "y":-1300, "z":200}
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "named-mech-with-only-a-full-display-name",
+      "command": "Viper, attack that Black Knight",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"knight","generation":1},"kind":"Mech","chassis":"Black","displayName":"Black Knight","attitude":"Hostile","visibility":"Visible","alive":true}
+      ]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+                   "targetActor":{"id":"knight","generation":1},"workerActor":{"id":"knight","generation":1}}
+    },
+    {
+      "name": "named-mech-rejects-vehicle-with-matching-display-name",
+      "command": "Attack Atlas",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"tank","generation":1},"kind":"Vehicle","chassis":"","displayName":"Atlas","attitude":"Hostile","visibility":"Visible","alive":true}
+      ]},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "atlas-while-hunchback-locked",
+      "command": "Everyone, hit that Atlas",
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetActor": {"id":"atlas-east", "generation":1},
+        "workerActor": {"id":"atlas-east", "generation":1}
+      }
+    },
+    {
+      "name": "individual-attack",
+      "command": "Viper, attack the Atlas.",
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17
+        ],
+        "targetActor": {"id":"atlas-east", "generation":1},
+        "workerActor": {"id":"atlas-east", "generation":1}
+      }
+    },
+    {
+      "name": "single-form-up",
+      "command": "Javelin Two form on me",
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "FollowOrder",
+        "recipients": [
+          42
+        ],
+        "workerActor": {"id":"player-mech", "generation":1}
+      }
+    },
+    {
+      "name": "lance-form-up",
+      "command": "LANCE, form up!",
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "FollowOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "workerActor": {"id":"player-mech", "generation":1}
+      }
+    },
+    {
+      "name": "single-move",
+      "command": "Rook, go to that location",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": null,
+          "groundHit": {"x":4500, "y":-1300, "z":210}
+        }
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "GoToLocationOrder",
+        "recipients": [
+          63
+        ],
+        "targetLocation": {"x":4500, "y":-1300, "z":210},
+        "workerLocation": {"x":4510, "y":-1300, "z":200}
+      }
+    },
+    {
+      "name": "lance-move",
+      "command": "All lancemates move there",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": null,
+          "groundHit": {"x":4500, "y":-1300, "z":210}
+        }
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "GoToLocationOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetLocation": {"x":4500, "y":-1300, "z":210},
+        "workerLocation": {"x":4510, "y":-1300, "z":200}
+      }
+    },
+    {
+      "name": "reticle-picks-second-atlas",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": {"id":"atlas-west", "generation":1},
+          "groundHit": null
+        },
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetActor": {"id":"atlas-west", "generation":1},
+        "workerActor": {"id":"atlas-west", "generation":1}
+      }
+    },
+    {
+      "name": "ambiguous-atlases",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Clarification",
+        "reason": "AmbiguousTarget",
+        "candidates": [
+          {
+            "id": "atlas-east",
+            "generation": 1
+          },
+          {
+            "id": "atlas-west",
+            "generation": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "lock-is-not-reticle",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "playerLock": {"id":"atlas-west", "generation":1},
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Clarification",
+        "reason": "AmbiguousTarget",
+        "candidates": [
+          {
+            "id": "atlas-east",
+            "generation": 1
+          },
+          {
+            "id": "atlas-west",
+            "generation": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "radar-only-atlas",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "RadarOnly",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoVisibleHostile"
+      }
+    },
+    {
+      "name": "occluded-reticle-actor",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": {"id":"atlas-west", "generation":1},
+          "groundHit": null
+        }
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetActor": {"id":"atlas-east", "generation":1},
+        "workerActor": {"id":"atlas-east", "generation":1}
+      }
+    },
+    {
+      "name": "occluded-only-atlas",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": {"id":"atlas-west", "generation":1},
+          "groundHit": null
+        },
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Occluded",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoVisibleHostile"
+      }
+    },
+    {
+      "name": "unknown-visibility",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Unknown",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoVisibleHostile"
+      }
+    },
+    {
+      "name": "friendly-atlas",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Friendly",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoVisibleHostile"
+      }
+    },
+    {
+      "name": "preexisting-wreck",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": false
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoVisibleHostile"
+      }
+    },
+    {
+      "name": "destroyed-before-dispatch",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": false
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Occluded",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "TargetUnavailable"
+      }
+    },
+    {
+      "name": "replacement-same-name",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":2},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "TargetUnavailable"
+      }
+    },
+    {
+      "name": "target-ducks-after-phrase",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Occluded",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Occluded",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetActor": {"id":"atlas-east", "generation":1},
+        "workerActor": {"id":"atlas-east", "generation":1}
+      }
+    },
+    {
+      "name": "target-turns-friendly",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Friendly",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Occluded",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "TargetUnavailable"
+      }
+    },
+    {
+      "name": "reticle-moves-after-phrase",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": {"id":"atlas-west", "generation":1},
+          "groundHit": null
+        },
+        "contacts": [
+          {
+            "actor": {"id":"hunchback", "generation":1},
+            "chassis": "Hunchback",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-east", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": {"id":"atlas-west", "generation":1},
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "beforeDispatch": {
+        "reticle": {
+          "hitActor": {"id":"atlas-east", "generation":1},
+          "groundHit": null
+        }
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [
+          17,
+          42,
+          63
+        ],
+        "targetActor": {"id":"atlas-west", "generation":1},
+        "workerActor": {"id":"atlas-west", "generation":1}
+      }
+    },
+    {
+      "name": "lancemate-lost-before-post",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "lance": [
+          { "squadMemberId": 91, "callsign": "Commander", "pawn": {"id":"player-mech", "generation":1 },
+            "isAi": false,
+            "operational": true
+          },
+          { "squadMemberId": 17, "callsign": "Viper", "pawn": {"id":"viper-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 42, "callsign": "Javelin Two", "pawn": {"id":"javelin-mech", "generation":1 },
+            "isAi": true,
+            "operational": false
+          },
+          { "squadMemberId": 63, "callsign": "Rook", "pawn": {"id":"rook-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "RecipientUnavailable"
+      }
+    },
+    {
+      "name": "recipient-slot-rebound",
+      "command": "Everyone, hit that Atlas",
+      "beforeDispatch": {
+        "lance": [
+          { "squadMemberId": 91, "callsign": "Commander", "pawn": {"id":"player-mech", "generation":1 },
+            "isAi": false,
+            "operational": true
+          },
+          { "squadMemberId": 17, "callsign": "Viper", "pawn": {"id":"viper-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 42, "callsign": "Javelin Two", "pawn": {"id":"replacement", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 63, "callsign": "Rook", "pawn": {"id":"rook-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "RecipientUnavailable"
+      }
+    },
+    {
+      "name": "issuer-lost-before-post",
+      "command": "Viper, form up",
+      "beforeDispatch": {
+        "issuerOperational": false
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "IssuerUnavailable"
+      }
+    },
+    {
+      "name": "reticle-hit-mech",
+      "command": "Everyone, move there",
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "MissingGroundHit"
+      }
+    },
+    {
+      "name": "reticle-hit-sky",
+      "command": "Everyone, move there",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": null,
+          "groundHit": null
+        }
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "MissingGroundHit"
+      }
+    },
+    {
+      "name": "navigation-cannot-project",
+      "command": "Everyone, move there",
+      "phraseTime": {
+        "reticle": {
+          "hitActor": null,
+          "groundHit": {"x":4500, "y":-1300, "z":210}
+        }
+      },
+      "beforeDispatch": {
+        "navigation": []
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "DestinationUnreachable"
+      }
+    },
+    {
+      "name": "unknown-callsign",
+      "command": "Specter, attack Atlas",
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "UnknownCallsign"
+      }
+    },
+    {
+      "name": "ambiguous-callsign",
+      "command": "Viper, form up",
+      "phraseTime": {
+        "lance": [
+          { "squadMemberId": 91, "callsign": "Commander", "pawn": {"id":"player-mech", "generation":1 },
+            "isAi": false,
+            "operational": true
+          },
+          { "squadMemberId": 17, "callsign": "Viper", "pawn": {"id":"viper-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 42, "callsign": "Javelin Two", "pawn": {"id":"javelin-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 63, "callsign": "Rook", "pawn": {"id":"rook-mech", "generation":1 },
+            "isAi": true,
+            "operational": true
+          },
+          { "squadMemberId": 78, "callsign": "Viper", "pawn": {"id":"viper-duplicate", "generation":1 },
+            "isAi": true,
+            "operational": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "AmbiguousCallsign"
+      }
+    },
+    {
+      "name": "refuse-self-order",
+      "command": "Commander, form up",
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "NoEligibleRecipients"
+      }
+    },
+    {
+      "name": "unrelated-utterance",
+      "command": "Viper, don't hit Atlas",
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "UnsupportedCommand"
+      }
+    },
+    {
+      "name": "negated-speech-transcript",
+      "command": "Everyone do not hit that atlas.",
+      "expected": {
+        "outcome": "Rejected",
+        "reason": "UnsupportedCommand"
+      }
+    },
+    {
+      "name": "repeated-contact-instance",
+      "command": "Everyone, hit that Atlas",
+      "phraseTime": {
+        "contacts": [
+          {
+            "actor": { "id": "atlas-east", "generation": 1 },
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          },
+          {
+            "actor": { "id": "atlas-east", "generation": 1 },
+            "chassis": "Atlas",
+            "attitude": "Hostile",
+            "visibility": "Visible",
+            "alive": true
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "Dispatched",
+        "reason": "None",
+        "orderClass": "AttackOrder",
+        "recipients": [17, 42, 63],
+        "targetActor": { "id": "atlas-east", "generation": 1 },
+        "workerActor": { "id": "atlas-east", "generation": 1 }
+      }
+    },
+    {
+      "name": "attack-my-native-target",
+      "command": "Everyone attack my target",
+      "phraseTime": {"nativeAttackTarget":{"id":"atlas-east","generation":1}},
+      "beforeDispatch": {"nativeAttackTarget":{"id":"hunchback","generation":1}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    },
+    {
+      "name": "native-target-unavailable",
+      "command": "Viper, attack my target",
+      "phraseTime": {"nativeAttackTarget":{"id":"lost-target","generation":1}},
+      "expected": {"outcome":"Rejected","reason":"TargetUnavailable"}
+    },
+    {
+      "name": "move-where-pointing",
+      "command": "Viper, move where I'm pointing.",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "pointing-at-a-mech",
+      "command": "Viper, move where I am pointing",
+      "expected": {"outcome":"Rejected","reason":"MissingGroundHit"}
+    },
+    {
+      "name": "unset-native-move-location",
+      "command": "Viper, move where I am pointing",
+      "phraseTime": {"reticle":{"groundHit":{"x":3.4028235e38,"y":3.4028235e38,"z":3.4028235e38}}},
+      "expected": {"outcome":"Rejected","reason":"MissingGroundHit"}
+    },
+    {
+      "name": "move-to-active-waypoint",
+      "command": "Javelin Two go to waypoint Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[42],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "lance-to-active-waypoint",
+      "command": "Lance, move to waypoint Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17,42,63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "unknown-waypoint",
+      "command": "Viper, go to waypoint Delta",
+      "expected": {"outcome":"Rejected","reason":"UnknownWaypoint"}
+    },
+    {
+      "name": "inactive-waypoint",
+      "command": "Viper, go to waypoint Bravo",
+      "phraseTime": {"waypoints":[
+        {"marker":{"id":"bravo","generation":1},"name":"Bravo","location":{"x":4500,"y":-1300,"z":210},"active":false}]},
+      "expected": {"outcome":"Rejected","reason":"UnknownWaypoint"}
+    },
+    {
+      "name": "duplicate-active-waypoints",
+      "command": "Viper, go to waypoint Bravo",
+      "phraseTime": {"waypoints":[
+        {"marker":{"id":"bravo","generation":1},"name":"Bravo","location":{"x":4500,"y":-1300,"z":210},"active":true},
+        {"marker":{"id":"other-bravo","generation":1},"name":"BRAVO","location":{"x":1800,"y":-900,"z":40},"active":true}]},
+      "expected": {"outcome":"Clarification","reason":"AmbiguousWaypoint",
+        "candidates":[{"id":"bravo","generation":1},{"id":"other-bravo","generation":1}]}
+    },
+    {
+      "name": "waypoint-deactivated-before-post",
+      "command": "Viper, go to waypoint Bravo",
+      "beforeDispatch": {"waypoints":[]},
+      "expected": {"outcome":"Rejected","reason":"WaypointUnavailable"}
+    },
+    {
+      "name": "waypoint-replaced-before-post",
+      "command": "Viper, go to waypoint Bravo",
+      "beforeDispatch": {"waypoints":[
+        {"marker":{"id":"bravo","generation":2},"name":"Bravo","location":{"x":4500,"y":-1300,"z":210},"active":true}]},
+      "expected": {"outcome":"Rejected","reason":"WaypointUnavailable"}
+    },
+    {
+      "name": "waypoint-relocated-before-post",
+      "command": "Viper, go to waypoint Bravo",
+      "beforeDispatch": {"waypoints":[
+        {"marker":{"id":"bravo","generation":1},"name":"Bravo","location":{"x":4499,"y":-1300,"z":210},"active":true}]},
+      "expected": {"outcome":"Rejected","reason":"WaypointUnavailable"}
+    },
+    {
+      "name": "waypoint-off-navigation",
+      "command": "Viper, go to waypoint Charlie",
+      "expected": {"outcome":"Rejected","reason":"DestinationUnreachable"}
+    },
+    {
+      "name": "hold-fire-mixed-lance",
+      "command": "Lance hold fire",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,63],"workerFireMode":"HoldFire"}
+    },
+    {
+      "name": "weapons-free-mixed-lance",
+      "command": "Lance, weapons free",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "hold-fire-already-set",
+      "command": "Javelin Two, hold fire",
+      "expected": {"outcome":"Unchanged","reason":"AlreadyInRequestedState"}
+    },
+    {
+      "name": "weapons-free-already-set",
+      "command": "Viper, weapons free",
+      "expected": {"outcome":"Unchanged","reason":"AlreadyInRequestedState"}
+    },
+    {
+      "name": "stock-fire-toggle-mixed-lance",
+      "command": "Lance, toggle fire mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,42,63],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "stock-fire-toggle-weapons-free",
+      "command": "Viper, toggle fire mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17],"workerFireMode":"HoldFire"}
+    },
+    {
+      "name": "unknown-current-fire-mode",
+      "command": "Viper, hold fire",
+      "beforeDispatch": {"lance":[
+        {"squadMemberId":17,"callsign":"Viper","pawn":{"id":"viper-mech","generation":1},"isAi":true,"operational":true}]},
+      "expected": {"outcome":"Rejected","reason":"FireModeUnknown"}
+    },
+    {
+      "name": "toggle-lance-ecm",
+      "command": "Everyone, switch ECM mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleECMMode",
+        "recipients":[17,42,63],"ecmCycles":[17]}
+    },
+    {
+      "name": "toggle-ecm-unsupported",
+      "command": "Rook, toggle ECM",
+      "expected": {"outcome":"Rejected","reason":"NoEcmRecipients"}
+    },
+    {
+      "name": "negated-hold-fire",
+      "command": "Everyone don't hold fire",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "unaddressed-form-up",
+      "command": "Form on me.",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[17,42,63],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "unaddressed-attack-my-target",
+      "command": "Attack my target",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"hunchback","generation":1},"workerActor":{"id":"hunchback","generation":1}}
+    },
+    {
+      "name": "unaddressed-attack-atlas",
+      "command": "Hit that Atlas!",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    },
+    {
+      "name": "unaddressed-pointed-move",
+      "command": "Move where I'm pointing",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17,42,63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "unaddressed-waypoint-move",
+      "command": "Go to waypoint Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17,42,63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "unaddressed-hold-fire",
+      "command": "Hold fire",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,63],"workerFireMode":"HoldFire"}
+    },
+    {
+      "name": "unaddressed-weapons-free",
+      "command": "Weapons free",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "unaddressed-fire-toggle",
+      "command": "Toggle fire mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,42,63],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "unaddressed-ecm-toggle",
+      "command": "Switch ECM mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleECMMode",
+        "recipients":[17,42,63],"ecmCycles":[17]}
+    },
+    {
+      "name": "unknown-callsign-without-comma",
+      "command": "Ghost form up",
+      "expected": {"outcome":"Rejected","reason":"UnknownCallsign"}
+    },
+    {
+      "name": "explicit-callsign-starting-with-action",
+      "command": "Switch Blade, form up",
+      "phraseTime": {"lance":[
+        {"squadMemberId":17,"callsign":"Switch Blade","pawn":{"id":"viper-mech","generation":1},"isAi":true,"operational":true},
+        {"squadMemberId":42,"callsign":"Javelin Two","pawn":{"id":"javelin-mech","generation":1},"isAi":true,"operational":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[17],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "action-word-callsign-without-comma",
+      "command": "Switch Blade form up",
+      "phraseTime": {"lance":[
+        {"squadMemberId":17,"callsign":"Switch Blade","pawn":{"id":"viper-mech","generation":1},"isAi":true,"operational":true},
+        {"squadMemberId":42,"callsign":"Javelin Two","pawn":{"id":"javelin-mech","generation":1},"isAi":true,"operational":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[17],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "blank-explicit-address",
+      "command": ", form up",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "unaddressed-negated-command",
+      "command": "Don't hold fire",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "speech-digit-callsign",
+      "command": "Javelin 2, form on me",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[42],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "typed-callsign-homophone-is-strict",
+      "command": "Javelin to form on me",
+      "expected": {"outcome":"Rejected","reason":"UnknownCallsign"}
+    },
+    {
+      "name": "digit-callsign-collision",
+      "command": "Javelin 2 form on me",
+      "phraseTime": {"lance":[
+        {"squadMemberId":17,"callsign":"Javelin 2","pawn":{"id":"viper-mech","generation":1},"isAi":true,"operational":true},
+        {"squadMemberId":42,"callsign":"Javelin Two","pawn":{"id":"javelin-mech","generation":1},"isAi":true,"operational":true}]},
+      "expected": {"outcome":"Rejected","reason":"AmbiguousCallsign"}
+    },
+    {
+      "name": "natural-follow-default-lance",
+      "command": "Stick with me",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[17,42,63],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "natural-follow-unpunctuated-callsign",
+      "command": "Javelin Two stick with me",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[42],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "natural-follow-unknown-callsign",
+      "command": "Piper stick with me",
+      "expected": {"outcome":"Rejected","reason":"UnknownCallsign"}
+    },
+    {
+      "name": "natural-move-under-crosshair",
+      "command": "Rook, take up positions at the spot under my crosshair",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "go-to-this-location-default-lance",
+      "command": "Go to this location",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17,42,63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "go-to-this-location-named-pilot",
+      "command": "Rook go to this location",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "go-to-this-location-without-ground",
+      "command": "Go to this location",
+      "expected": {"outcome":"Rejected","reason":"MissingGroundHit"}
+    },
+    {
+      "name": "natural-move-to-waypoint",
+      "command": "Viper make for waypoint Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[17],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "natural-attack-selected-target",
+      "command": "Hit the one I've locked",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"hunchback","generation":1},"workerActor":{"id":"hunchback","generation":1}}
+    },
+    {
+      "name": "natural-hold-fire",
+      "command": "Stop shooting for now",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,63],"workerFireMode":"HoldFire"}
+    },
+    {
+      "name": "natural-resume-fire",
+      "command": "Javelin Two start shooting again",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "natural-switch-fire-permission",
+      "command": "Switch fire mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17,42,63],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "natural-cycle-ecm",
+      "command": "Viper cycle ECM mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleECMMode","recipients":[17],"ecmCycles":[17]}
+    },
+    {
+      "name": "natural-dismiss-selector",
+      "command": "Put away the lance command menu",
+      "expected": {"outcome":"Unchanged","reason":"None"}
+    },
+    {
+      "name": "natural-negated-resume-fire",
+      "command": "Don't start shooting again",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "natural-reported-resume-fire",
+      "command": "I heard the words fire at will",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "natural-conditional-hold-fire",
+      "command": "Viper, stop shooting for now unless they shoot first",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "phrase-bank-attack-selected-before-chassis-prefix",
+      "command": "Viper, fire at my target",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"hunchback","generation":1},"workerActor":{"id":"hunchback","generation":1}}
+    },
+    {
+      "name": "phrase-bank-attack-chassis-with-other-target-selected",
+      "command": "Focus fire on the Atlas",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    },
+    {
+      "name": "phrase-bank-pointed-combination",
+      "command": "Rook advance to the point under my reticle",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "phrase-bank-nav-point-label-parsed-before-nav",
+      "command": "Javelin Two, reposition to nav point Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[42],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "phrase-bank-named-waypoint-never-falls-back-to-pointed",
+      "command": "Rook, reposition to nav point Delta",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Rejected","reason":"UnknownWaypoint"}
+    },
+    {
+      "name": "phrase-bank-fire-at-will-before-chassis-prefix",
+      "command": "Javelin Two, fire at will",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "phrase-bank-hyphenated-weapons-free",
+      "command": "Javelin Two, go weapons-free",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "phrase-bank-numeric-formation",
+      "command": "On my 6",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"FollowOrder","recipients":[17,42,63],
+        "workerActor":{"id":"player-mech","generation":1}}
+    },
+    {
+      "name": "phrase-bank-ecm-spaced-initials",
+      "command": "Viper, switch to the other E C M mode",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleECMMode","recipients":[17],"ecmCycles":[17]}
+    },
+    {
+      "name": "phrase-bank-explicit-ecm-mode-unsupported",
+      "command": "Viper, switch to ECM counter mode",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "phrase-bank-weapons-tight-unsupported",
+      "command": "Weapons tight",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "phrase-bank-cancel-running-order-unsupported",
+      "command": "Cancel the attack",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "review-attack-selected-before-new-chassis-prefix",
+      "command": "Viper, put your fire on my target",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"hunchback","generation":1},"workerActor":{"id":"hunchback","generation":1}}
+    },
+    {
+      "name": "review-attack-named-preserves-selected-lock",
+      "command": "Rook, put your fire on that Atlas",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[63],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    },
+    {
+      "name": "review-named-attack-preserves-cross-hair-in-chassis-name",
+      "command": "Viper, shoot the Cross Hair",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"cross-hair","generation":1},"chassis":"Cross Hair","attitude":"Hostile","visibility":"Visible","alive":true},
+        {"actor":{"id":"crosshair","generation":1},"chassis":"Crosshair","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"cross-hair","generation":1},"workerActor":{"id":"cross-hair","generation":1}}
+    },
+    {
+      "name": "review-pointed-cross-hair-spelling",
+      "command": "Rook, move to the point under my cross hair",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[63],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "review-waypoint-hyphenated-marker-word",
+      "command": "Javelin Two, vector to nav-point Bravo",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"GoToLocationOrder","recipients":[42],
+        "targetLocation":{"x":4500,"y":-1300,"z":210},"workerLocation":{"x":4510,"y":-1300,"z":200}}
+    },
+    {
+      "name": "review-inactive-or-missing-waypoint-does-not-use-aim",
+      "command": "Rook, route to navigation point Delta",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Rejected","reason":"UnknownWaypoint"}
+    },
+    {
+      "name": "review-shoot-at-will-is-a-permission",
+      "command": "Javelin Two, shoot at will",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "review-toggle-result-stays-distinct-from-hold-fire",
+      "command": "Viper, cycle fire state",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[17],"workerFireMode":"HoldFire"}
+    },
+    {
+      "name": "jenner-family-uses-nearest-even-when-aiming-at-a-farther-jenner",
+      "command": "Attack that Jenner",
+      "phraseTime": {"reticle":{"hitActor":{"id":"jr7","generation":1}},"contacts":[
+        {"actor":{"id":"jr7","generation":1},"chassis":"Jenner","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":16000},
+        {"actor":{"id":"iic","generation":1},"chassis":"Jenner","displayName":"Jenner JR7-IIC-A","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":11000}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"iic","generation":1},"workerActor":{"id":"iic","generation":1}}
+    },
+    {
+      "name": "explicit-jenner-iic-ignores-nearer-standard-jenner",
+      "command": "Viper, attack that Jenner two C",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"jr7","generation":1},"chassis":"Jenner","displayName":"Jenner JR7-D","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000},
+        {"actor":{"id":"iic","generation":1},"chassis":"Jenner IIC","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":14500}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"iic","generation":1},"workerActor":{"id":"iic","generation":1}}
+    },
+    {
+      "name": "jenner-family-skips-current-stock-target",
+      "command": "Attack that Jenner",
+      "phraseTime": {"nativeAttackTarget":{"id":"jr7","generation":1},"contacts":[
+        {"actor":{"id":"jr7","generation":1},"chassis":"Jenner","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000},
+        {"actor":{"id":"iic","generation":1},"chassis":"Jenner IIC","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":14500}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"iic","generation":1},"workerActor":{"id":"iic","generation":1}}
+    },
+    {
+      "name": "explicit-jenner-iic-rejects-nearby-standard-jenner",
+      "command": "Attack that Jenner IIC",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"jr7","generation":1},"chassis":"Jenner","displayName":"Jenner JR7-D","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000}]},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "aimed-mech-uses-reticle-proximity-over-world-distance",
+      "command": "Attack that mech",
+      "phraseTime": {"reticle":{},"viewport":{"x":1920,"y":1080},"contacts":[
+        {"actor":{"id":"near-player","generation":1},"kind":"Mech","chassis":"Jenner","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000,"projection":{"x":1500,"y":600,"projected":true}},
+        {"actor":{"id":"near-aim","generation":1},"kind":"Mech","chassis":"Jenner IIC","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":14000,"projection":{"x":950,"y":520,"projected":true}},
+        {"actor":{"id":"hidden","generation":1},"kind":"Mech","chassis":"Atlas","attitude":"Hostile","visibility":"Occluded","alive":true,"distanceCm":1000,"projection":{"x":960,"y":540,"projected":true}}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"near-aim","generation":1},"workerActor":{"id":"near-aim","generation":1}}
+    },
+    {
+      "name": "aimed-mech-prefers-actual-hit",
+      "command": "Viper, fire at that mech",
+      "phraseTime": {"reticle":{"hitActor":{"id":"exact","generation":1}},"viewport":{"x":1920,"y":1080},"contacts":[
+        {"actor":{"id":"exact","generation":1},"kind":"Mech","chassis":"","attitude":"Hostile","visibility":"Visible","alive":true},
+        {"actor":{"id":"near-aim","generation":1},"kind":"Mech","chassis":"Atlas","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000,"projection":{"x":960,"y":540,"projected":true}}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"exact","generation":1},"workerActor":{"id":"exact","generation":1}}
+    },
+    {
+      "name": "aimed-mech-with-only-an-offscreen-contact-rejects",
+      "command": "Attack that mech",
+      "phraseTime": {"reticle":{},"viewport":{"x":1920,"y":1080},"contacts":[
+        {"actor":{"id":"offscreen","generation":1},"kind":"Mech","chassis":"Atlas","attitude":"Hostile","visibility":"Visible","alive":true,"distanceCm":3000,"projection":{"x":2200,"y":540,"projected":true}}]},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "aimed-vehicle-uses-crosshair-with-different-cockpit-lock",
+      "command": "Javelin Two, attack that vehicle",
+      "phraseTime": {"reticle":{"hitActor":{"id":"scorpion","generation":1}},"contacts":[
+        {"actor":{"id":"scorpion","generation":1},"kind":"Vehicle","chassis":"","attitude":"Hostile","visibility":"Visible","alive":true},
+        {"actor":{"id":"hunchback","generation":1},"kind":"Mech","chassis":"Hunchback","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[42],
+        "targetActor":{"id":"scorpion","generation":1},"workerActor":{"id":"scorpion","generation":1}}
+    },
+    {
+      "name": "aimed-vehicle-does-not-switch-to-nearby-vehicle-on-type-mismatch",
+      "command": "Attack that vehicle",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"scorpion","generation":1},"kind":"Vehicle","chassis":"","attitude":"Hostile","visibility":"Visible","alive":true},
+        {"actor":{"id":"hunchback","generation":1},"kind":"Mech","chassis":"Hunchback","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "aimed-building-posts-hit-actor",
+      "command": "Attack that building",
+      "phraseTime": {"reticle":{"hitActor":{"id":"objective-building","generation":1}},"contacts":[
+        {"actor":{"id":"objective-building","generation":1},"kind":"Building","chassis":"","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"objective-building","generation":1},"workerActor":{"id":"objective-building","generation":1}}
+    },
+    {
+      "name": "aimed-thing-posts-hostile-uncategorized-reticle-actor",
+      "command": "Attack that thing",
+      "phraseTime": {"reticle":{"hitActor":{"id":"turret","generation":1}},"contacts":[
+        {"actor":{"id":"turret","generation":1},"chassis":"","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"turret","generation":1},"workerActor":{"id":"turret","generation":1}}
+    },
+    {
+      "name": "aimed-thing-rejects-friendly-reticle-hit",
+      "command": "Attack that thing",
+      "phraseTime": {"contacts":[
+        {"actor":{"id":"hunchback","generation":1},"kind":"Vehicle","chassis":"","attitude":"Friendly","visibility":"Visible","alive":true},
+        {"actor":{"id":"scorpion","generation":1},"kind":"Vehicle","chassis":"","attitude":"Hostile","visibility":"Visible","alive":true}]},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "standalone-attack-clears-hold-fire",
+      "command": "Attack!",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"ToggleHoldFireWeaponsFreeOrder",
+        "recipients":[42],"workerFireMode":"WeaponsFree"}
+    },
+    {
+      "name": "addressed-standalone-attack-leaves-weapons-free-unchanged",
+      "command": "Viper, attack!",
+      "expected": {"outcome":"Unchanged","reason":"AlreadyInRequestedState"}
+    },
+    {
+      "name": "attack-that-directs-the-lance-at-the-crosshair-target",
+      "command": "Attack that!",
+      "phraseTime": {"reticle":{"hitActor":{"id":"atlas-east","generation":1}}},
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17,42,63],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    },
+    {
+      "name": "attack-that-does-not-release-fire-hold-with-no-reticle-actor",
+      "command": "Attack that",
+      "phraseTime": {"reticle":{"groundHit":{"x":4500,"y":-1300,"z":210}}},
+      "expected": {"outcome":"Rejected","reason":"NoVisibleHostile"}
+    },
+    {
+      "name": "questioning-attack-does-not-enable-weapons-free",
+      "command": "Attack?",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "filler-pronoun-does-not-use-the-reticle",
+      "command": "Attack it",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "negated-reticle-attack-does-not-dispatch",
+      "command": "Viper, please don't attack that tank",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "joined-voice-orders-do-not-dispatch",
+      "command": "Viper, attack that and follow me",
+      "expected": {"outcome":"Rejected","reason":"UnsupportedCommand"}
+    },
+    {
+      "name": "joined-verb-alias-still-resolves-a-specific-attack",
+      "command": "Viper, target and attack the Atlas",
+      "expected": {"outcome":"Dispatched","reason":"None","orderClass":"AttackOrder","recipients":[17],
+        "targetActor":{"id":"atlas-east","generation":1},"workerActor":{"id":"atlas-east","generation":1}}
+    }
+  ]
+}
