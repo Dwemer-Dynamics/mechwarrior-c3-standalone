@@ -55,28 +55,34 @@ internal static class VoiceDiagnostics
             .Append(Path.Combine(saved, "C3-bridge-started.txt"));
         if (includeTranscripts)
             logs = logs.Concat(TranscriptLogs.Select(name => Path.Combine(mailbox, name)));
-        var available = logs.Where(File.Exists).ToArray();
-        if (available.Length == 0)
-            return 3;
-
-        var archivePath = Path.Combine(destination, $"C3-Diagnostics-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}Z.zip");
+        var archivePath = Path.Combine(destination, $"C3-Report-{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.zip");
         var created = false;
         try
         {
             using var stream = File.Open(archivePath, FileMode.CreateNew);
             created = true;
             using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-            foreach (var path in available)
+            var exported = 0;
+            var transcriptsIncluded = false;
+            foreach (var path in logs.Where(File.Exists))
             {
-                using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var entry = archive.CreateEntry(Path.GetFileName(path)).Open();
-                input.CopyTo(entry);
+                var name = Path.GetFileName(path);
+                // A running session can rotate a log while the report is collecting it.
+                FileStream input;
+                try { input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+                using (input)
+                using (var entry = archive.CreateEntry(name).Open())
+                    input.CopyTo(entry);
+                exported++;
+                transcriptsIncluded |= TranscriptLogs.Contains(name);
             }
             using var receipt = archive.CreateEntry("diagnostics.txt").Open();
             using var writer = new StreamWriter(receipt);
             writer.WriteLine($"Collected UTC {DateTimeOffset.UtcNow:O}");
             writer.WriteLine($"C3 version {ReadVersion()}");
-            writer.WriteLine($"Whisper transcripts included: {available.Any(path => TranscriptLogs.Contains(Path.GetFileName(path)))}");
+            writer.WriteLine($"Logs included: {exported}");
+            writer.WriteLine($"Whisper transcripts included: {transcriptsIncluded}");
             return 0;
         }
         catch

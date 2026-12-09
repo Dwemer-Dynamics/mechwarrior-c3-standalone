@@ -160,6 +160,13 @@ def run_checks(package, work):
 
         diagnostics = work / "Collected Logs"
         diagnostics.mkdir()
+        assert subprocess.run([str(launcher), "diagnostics", "collect", str(diagnostics)],
+                              env={**os.environ, "LOCALAPPDATA": str(work / "No Logs")}, timeout=5).returncode == 0
+        empty, = diagnostics.glob("C3-Report-*.zip")
+        with ZipFile(empty) as bundle:
+            assert bundle.namelist() == ["diagnostics.txt"]
+            assert b"Logs included: 0" in bundle.read("diagnostics.txt")
+        checks.append("A startup failure with no C3 logs still produced a report.")
         (log.parent / "speech-intent.jsonl").write_text('{"transcript":"fixture only"}\n', encoding="utf-8")
         (log.parent / "request.json").write_text('{"snapshot":"must not be bundled"}\n', encoding="utf-8")
         (log.parent / "sample.wav").touch()
@@ -167,10 +174,10 @@ def run_checks(package, work):
             ([], {"lifecycle.log", "diagnostics.txt"}),
             (["--include-transcripts"], {"lifecycle.log", "diagnostics.txt", "speech-intent.jsonl"}),
         ):
-            before = set(diagnostics.glob("*.zip"))
+            before = set(diagnostics.glob("C3-Report-*.zip"))
             assert subprocess.run([str(launcher), "diagnostics", "collect", *flags, str(diagnostics)],
                                   env={**os.environ, "LOCALAPPDATA": str(appdata)}, timeout=5).returncode == 0
-            created, = set(diagnostics.glob("*.zip")) - before
+            created, = set(diagnostics.glob("C3-Report-*.zip")) - before
             with ZipFile(created) as bundle:
                 assert set(bundle.namelist()) == expected
                 assert bundle.testzip() is None

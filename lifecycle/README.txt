@@ -22,19 +22,11 @@ Exit MW5 before replacing or removing the mod folder.
 
 Reporting a voice problem
 
-1. To capture what Whisper heard, open C3 Diagnostics.cmd in this mod
-   folder and select option 3 before starting MW5. This is optional.
-2. Reproduce the issue in a mission, exit MW5, then run C3 Diagnostics.cmd.
-   Select option 1 for startup, recognition outcome and game dispatch logs.
-   Select option 2 to include saved Whisper text from opted-in sessions.
-   Both exports contain text diagnostics for you to review and share.
-3. Review the ZIP on your desktop and attach it to your report in the
-   Dwemer Dynamics C3 Discord channel. Include what you said, the action
-   you expected, and which pilot, target, or waypoint you meant.
-   https://discord.com/channels/1109612896482246826/1578193567757901935
-4. Choose option 4 to turn transcript recording off again. Existing text
-   stays in speech-intent.jsonl and speech-intent.previous.jsonl in the
-   log folder. You can remove those files to clear saved transcripts.
+Double-click C3 Diagnostics.cmd in this mod folder. It creates a
+C3-Report ZIP on your Windows desktop. Attach the ZIP to your report
+in the Dwemer Dynamics C3 Discord channel and include what you said
+and what you expected to happen.
+https://discord.com/channels/1109612896482246826/1578193567757901935
 
 Logs are in %LOCALAPPDATA%\MW5Mercs\Saved\C3Voice.
 Third-party notices are in the Licenses folder.

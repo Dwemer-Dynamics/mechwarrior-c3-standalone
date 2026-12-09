@@ -10,7 +10,7 @@ Say “Form on me” to address the entire lance or “Alpha Two, follow me” t
 
 ## Report an order that failed
 
-After exiting MW5, run **C3 Diagnostics.cmd** in the mod folder to collect a ZIP on your desktop. For recognition issues, turn on transcript recording in that tool before launching MW5, then choose to include the transcript when collecting logs. Review the ZIP and share it with the phrase you said and what you expected in the [Dwemer Dynamics C3 Discord channel](https://discord.com/channels/1109612896482246826/1578193567757901935).
+Double-click **C3 Diagnostics.cmd** in the mod folder. Attach the **C3-Report** ZIP from your Windows desktop and include what you said and what you expected. [Dwemer Dynamics C3 Discord channel](https://discord.com/channels/1109612896482246826/1578193567757901935)
 
 ## Development
 
