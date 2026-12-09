@@ -8,9 +8,10 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
+from c3_native_package import MOD_NAME, verify_pak
+
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD_NAME = "MechWarriorC3"
 MODELS = ("ggml-base.en-q5_1.bin", "ggml-small.en-q5_1.bin")
 NOTICES = {
     "dotnet-LICENSE.txt", "dotnet-ThirdPartyNotices.txt", "Microsoft.Extensions.AI.txt",
@@ -52,6 +53,7 @@ def build(args):
     metadata = native / "mod.json"
     if digest(pak) != args.native_sha256.lower():
         raise ValueError("The cooked voice pak does not match the verified native release.")
+    verify_pak(args.unreal_pak, pak)
     manifest = json.loads(metadata.read_text(encoding="utf-8-sig"))
     manifest.update(
         displayName="C3 - Standalone",
@@ -94,6 +96,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native-package", type=Path, required=True)
     parser.add_argument("--native-sha256", required=True)
+    parser.add_argument("--unreal-pak", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--licenses-from", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
