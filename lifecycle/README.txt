@@ -27,7 +27,7 @@ Reporting a voice problem
 2. Reproduce the issue in a mission, exit MW5, then run C3 Diagnostics.cmd.
    Select option 1 for startup, recognition outcome and game dispatch logs.
    Select option 2 to include saved Whisper text from opted-in sessions.
-   C3 does not save the microphone audio or upload the ZIP.
+   Both exports contain text diagnostics for you to review and share.
 3. Review the ZIP on your desktop and attach it to your report in the
    Dwemer Dynamics C3 Discord channel. Include what you said, the action
    you expected, and which pilot, target, or waypoint you meant.
