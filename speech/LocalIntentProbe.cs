@@ -57,7 +57,7 @@ internal static class LocalIntentProbe
             return new(IntentStatus.BlockedWording);
         var text = string.Join(' ', transcript.Trim().TrimEnd('.', '!', '?')
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant().Replace('’', '\'');
-        text = CommandLanguage.NormalizeSpeechLead(text);
+        text = CommandLanguage.NormalizeSpeechTranscript(text);
         text = RequestTail.Replace(text, "", 1);
         var radioText = RadioTail.Replace(text, "", 1);
         var usedRadioTail = text != radioText;
@@ -105,8 +105,7 @@ internal static class LocalIntentProbe
     {
         if (CommandLanguage.IsLance(address) || CommandResolver.AlphaSlot(address, isSpeech: true) is not null)
             return true;
-        var normalized = CommandResolver.NormalizeCallsign(address, isSpeech: true);
-        return snapshot.Lance.Any(member => CommandResolver.NormalizeCallsign(member.Callsign, isSpeech: true) == normalized);
+        return CommandResolver.MatchingCallsigns(snapshot, address, isSpeech: true).Length > 0;
     }
 
     private static IntentObservation Resolve(SpokenCommand order, BattleSnapshot snapshot,

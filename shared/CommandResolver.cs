@@ -47,6 +47,7 @@ internal static class CommandResolver
         var callsignMatches = 0;
         var baseCallsignPresent = false;
         var spokenCallsign = wholeLance || radioSlot is not null ? null : NormalizeCallsign(recipient, isSpeech);
+        LanceMember[] matchingNames = spokenCallsign is null ? [] : MatchingCallsigns(snapshot, recipient, isSpeech);
         // A trailing "to" or "too" may be part of the utterance, so a pilot with just the base
         // callsign prevents recovery of a numbered callsign from that transcription.
         var suffixStart = isSpeech && spokenCallsign is not null ? recipient.LastIndexOf(' ') : -1;
@@ -65,7 +66,7 @@ internal static class CommandResolver
             {
                 baseCallsignPresent |= unnumbered is not null &&
                     NormalizeCallsign(member.Callsign, isSpeech: false) == unnumbered;
-                if (NormalizeCallsign(member.Callsign, isSpeech) != spokenCallsign)
+                if (!matchingNames.Contains(member))
                     continue;
             }
 
@@ -95,9 +96,7 @@ internal static class CommandResolver
         if (command.UnmarkedDefense && command.Waypoint is { } sharedLabel)
         {
             // A named pilot can still be what the player meant after that pilot becomes unavailable.
-            var callsign = NormalizeCallsign(sharedLabel, isSpeech);
-            var namedPilots = snapshot.Lance.Where(member =>
-                NormalizeCallsign(member.Callsign, isSpeech) == callsign).ToArray();
+            var namedPilots = MatchingCallsigns(snapshot, sharedLabel, isSpeech);
             if (namedPilots.Length > 0)
             {
                 if (markers.Length > 0)
@@ -122,10 +121,10 @@ internal static class CommandResolver
             else if (!string.IsNullOrWhiteSpace(command.EscortTarget))
             {
                 var slot = AlphaSlot(command.EscortTarget, isSpeech);
-                var name = NormalizeCallsign(command.EscortTarget, isSpeech);
-                var matches = snapshot.Lance.Where(member => member.Operational &&
-                    (slot is { } targetSlot ? targetSlot > 1 && member.SquadMemberId == targetSlot
-                        : NormalizeCallsign(member.Callsign, isSpeech) == name)).Take(2).ToArray();
+                var matches = slot is { } targetSlot
+                    ? snapshot.Lance.Where(member => member.Operational && targetSlot > 1 &&
+                        member.SquadMemberId == targetSlot).Take(2).ToArray()
+                    : MatchingCallsigns(snapshot, command.EscortTarget, isSpeech).Where(member => member.Operational).Take(2).ToArray();
                 if (matches.Length > 1)
                     return Resolution.Reject(Reason.AmbiguousTarget);
                 target = matches.Length == 1 ? matches[0].Pawn : null;
@@ -349,6 +348,27 @@ internal static class CommandResolver
         "alpha 3" or "alfa 3" => 3,
         "alpha 4" or "alfa 4" => 4,
         _ => null
+    };
+
+    internal static LanceMember[] MatchingCallsigns(BattleSnapshot snapshot, string spoken, bool isSpeech)
+    {
+        var name = NormalizeCallsign(spoken, isSpeech);
+        var exact = snapshot.Lance.Where(member => NormalizeCallsign(member.Callsign, isSpeech) == name).ToArray();
+        if (!isSpeech || exact.Length > 0)
+            return exact;
+
+        var spelling = SpeechCallsignKey(name);
+        return snapshot.Lance.Where(member => SpeechCallsignKey(NormalizeCallsign(member.Callsign, true)) == spelling)
+            .ToArray();
+    }
+
+    // Keep aliases limited to observed transcriptions. Never guess a pilot by edit distance.
+    private static string SpeechCallsignKey(string normalized) => normalized switch
+    {
+        "busch" => "bush",
+        "wolff" => "wolf",
+        "mcmahan" => "mcmahon",
+        _ => normalized
     };
 
     internal static string NormalizeCallsign(string name, bool isSpeech)

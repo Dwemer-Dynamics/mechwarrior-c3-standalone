@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace C3;
 
-internal enum OrderClass { AttackOrder, FollowOrder, GoToLocationOrder, ToggleHoldFireWeaponsFreeOrder, ToggleECMMode, CloseLanceSelector, EscortOrder }
+internal enum OrderClass { AttackOrder, FollowOrder, GoToLocationOrder, ToggleHoldFireWeaponsFreeOrder, ToggleECMMode, CloseLanceSelector, EscortOrder, HoldPositionOrder }
 
 internal enum FireMode { HoldFire, WeaponsFree }
 internal enum ReticleAttack { None, Mech, Vehicle, Building, Any, Target }
@@ -31,6 +31,11 @@ internal static class CommandLanguage
     private static readonly Regex PoliteQuestion = new(
         @"\b(?:can|could|would|will) you (?>(?:please )?)\S+ [^!?]+\?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex SpeechLead = new(
+        @"^(?:(?:ok(?:ay)?|all right|alright|uh|um)[,.]? )+", RegexOptions.CultureInvariant);
+    private static readonly Regex SpeechTail = new(
+        @"(?:,? (?:guys|folks))$", RegexOptions.CultureInvariant);
+    private static readonly Regex RepeatedSpeech = new(@"^(.{1,160}) \1$", RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, SpokenCommand> ExactOrders = BuildExactOrders();
     private static readonly string[] WaypointMoveLeads =
     [
@@ -82,7 +87,7 @@ internal static class CommandLanguage
             return false;
         var normalized = Normalize(input).TrimEnd('.', '!', '?');
         if (isSpeech)
-            normalized = NormalizeSpeechLead(normalized);
+            normalized = NormalizeSpeechTranscript(normalized);
         if (isSpeech && normalized == "attack, my target")
             normalized = "attack my target";
 
@@ -307,7 +312,7 @@ internal static class CommandLanguage
             "form up", "form on me", "follow me", "stick with me", "fall in on me", "get in behind my mech",
             "on me", "form up on me", "fall in", "fall in behind me", "follow my lead", "on my six",
             "form on my position", "stay on me", "stay with me", "tail me", "form up behind me",
-            "regroup on me", "rally on me", "keep close behind my mech", "follow my mech",
+            "regroup", "regroup on me", "rally on me", "keep close behind my mech", "follow my mech",
             "keep following me", "stay in formation with me", "fall into formation with me",
             "form up around me", "get into formation with me", "get in formation with me",
             "get in formation", "form up with me", "form up on my mech", "form up behind my mech",
@@ -326,6 +331,9 @@ internal static class CommandLanguage
             "back to me", "come-to-me", "tuck in behind the lead mech", "tail me for a bit",
             "fall in on my tail", "fall back in with me", "come on over and join up with me",
             "reform behind my mech", "fall back onto my position", "return to the commander's position");
+
+        Add(new("", OrderClass.HoldPositionOrder),
+            "stop", "hold position", "hold your position", "stay put", "stop moving");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.HoldFire),
             "hold fire", "cease fire", "ceasefire", "stop shooting", "stop shooting for now",
@@ -526,7 +534,30 @@ internal static class CommandLanguage
         text.Replace("cross hair", "crosshair", StringComparison.Ordinal)
             .Replace("cross-hair", "crosshair", StringComparison.Ordinal);
 
-    internal static string NormalizeSpeechLead(string text)
+    internal static string NormalizeSpeechTranscript(string text)
+    {
+        text = SpeechTail.Replace(SpeechLead.Replace(text, ""), "");
+        if (RepeatedSpeech.Match(text) is { Success: true } repeated)
+            text = repeated.Groups[1].Value;
+        var segments = text.Split(". ", StringSplitOptions.None);
+        if (segments.Length > 1)
+        {
+            if (segments.All(part => part == segments[0]))
+                text = segments[0];
+            else
+            {
+                var joined = string.Join(' ', segments);
+                // Repair a pause inside a known phrase while preserving any complete
+                // order with a different meaning, such as "Attack. My target."
+                if (ExactOrders.TryGetValue(joined, out var order) &&
+                    segments.All(part => !ExactOrders.TryGetValue(part, out var other) || other == order))
+                    text = joined;
+            }
+        }
+        return NormalizeSpeechLead(text);
+    }
+
+    private static string NormalizeSpeechLead(string text)
     {
         const string groupRequest = "could you all ";
         if (text.StartsWith(groupRequest, StringComparison.Ordinal))

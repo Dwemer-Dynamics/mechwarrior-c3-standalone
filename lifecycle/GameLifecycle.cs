@@ -26,7 +26,7 @@ internal sealed class VoiceInstallation
         Helper = Path.Combine(speech.FullName, "C3.Speech.exe");
         BaseModel = Path.Combine(speech.FullName, "Models", "ggml-base.en-q5_1.bin");
         VulkanModel = Path.Combine(speech.FullName, "Models", "ggml-small.en-q5_1.bin");
-        Mailbox = Path.Combine(localAppData, "MW5Mercs", "Saved", "C3Voice");
+        Mailbox = Path.Combine(SavedDirectory(localAppData), "C3Voice");
         _pak = Path.Combine(mod!.FullName, "Paks", "MechWarriorC3.pak");
         _metadata = Path.Combine(mod.FullName, "mod.json");
         _modList = Path.Combine(mods!.FullName, "modlist.json");
@@ -38,6 +38,10 @@ internal sealed class VoiceInstallation
     public string VulkanModel { get; }
     public string Mailbox { get; }
     public bool Present => File.Exists(_pak) && File.Exists(_metadata) && File.Exists(Helper);
+
+    internal static string SavedDirectory(string localAppData) => Path.Combine(localAppData, "MW5Mercs", "Saved");
+
+    internal const string TranscriptSetting = "trace-intent.enabled";
 
     public bool? Enabled()
     {
@@ -169,11 +173,14 @@ internal sealed class GameLifecycle(VoiceInstallation install)
             RedirectStandardInput = true,
             RedirectStandardError = true
         };
-        foreach (var argument in new[]
-        {
-            "--listen", install.BaseModel, install.Mailbox, "--vulkan-model", install.VulkanModel, "--managed-session"
-        })
+        foreach (var argument in new[] { "--listen", install.BaseModel, install.Mailbox, "--vulkan-model", install.VulkanModel })
             start.ArgumentList.Add(argument);
+        if (File.Exists(Path.Combine(install.Mailbox, VoiceInstallation.TranscriptSetting)))
+        {
+            start.ArgumentList.Add("--trace-intent");
+            install.Log("Local transcript diagnostics enabled.");
+        }
+        start.ArgumentList.Add("--managed-session");
 
         var voice = new Process { StartInfo = start };
         voice.ErrorDataReceived += (_, entry) =>

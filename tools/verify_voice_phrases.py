@@ -19,6 +19,23 @@ NUMBERED_WAYPOINTS = (*STOCK_WAYPOINTS, "Golf", "Hotel")
 
 
 def cases():
+    for phrase in ("Form on me, guys.", "Okay, form on me.", "Form on me. Form on me.",
+                   "Form. On me.", "Form on me form on me.", "Regroup"):
+        yield phrase, "tester_callsigns", FOLLOW, [2, 3, 4], None, None
+    for spoken, slot in (("Bush", 2), ("Wolf", 3), ("McMahon", 4)):
+        yield f"Okay, {spoken}, follow me, guys.", "tester_callsigns", FOLLOW, [slot], None, None
+    yield "McMahon, protect Wolf", "tester_callsigns", ESCORT, [4], "javelin-mech", None
+    yield "Alpha Two, stop", "tester_callsigns", "holdPositionOrder", [2], None, None
+    yield "Hold position", "tester_callsigns", "holdPositionOrder", [2, 3, 4], None, None
+    yield "Stop shooting", "tester_callsigns", FIRE, [2, 3, 4], None, "holdFire"
+    yield "Bush, follow me", "tester_callsign_exact", FOLLOW, [3], None, None
+    for phrase, scene in (
+        ("Bush, follow me", "tester_callsign_ambiguous"), ("McMann, follow me", "tester_callsigns"),
+        ("Okay, don't stop", "baseline"), ("Form on me. Hold fire.", "baseline"),
+        ("Attack. My target.", "baseline"),
+    ):
+        yield phrase, scene, None, None, None, None
+
     yield "Alpha Two, follow me", "radio_slots", FOLLOW, [2], None, None
     yield "Alpha 3 follow me", "radio_slots", FOLLOW, [3], None, None
     yield "Alfa-four. Come on back to me", "radio_slots", FOLLOW, [4], None, None
@@ -251,6 +268,13 @@ def main():
     radio["lance"] = [{**member, "squadMemberId": slot, "callsign": "AI Pilot"}
                       for slot, member in enumerate(radio["lance"][1:], start=2)]
     scenes["radio_slots"] = radio
+    scenes["tester_callsigns"] = copy.deepcopy(radio)
+    for member, name in zip(scenes["tester_callsigns"]["lance"], ("Busch", "Wolff", "Mcmahan")):
+        member["callsign"] = name
+    scenes["tester_callsign_exact"] = copy.deepcopy(scenes["tester_callsigns"])
+    scenes["tester_callsign_exact"]["lance"][1]["callsign"] = "Bush"
+    scenes["tester_callsign_ambiguous"] = copy.deepcopy(scenes["tester_callsigns"])
+    scenes["tester_callsign_ambiguous"]["lance"][1]["callsign"] = "Busch"
     scenes["radio_selected_friendly"] = {**radio, "selectedFriendly": {"id": "selected-ally", "generation": 1}}
     scenes["radio_selected_self"] = {**radio, "selectedFriendly": radio["lance"][0]["pawn"]}
     for name in ("radio_lost_slot", "radio_missing_slot", "radio_name_collision", "radio_duplicate_slot"):

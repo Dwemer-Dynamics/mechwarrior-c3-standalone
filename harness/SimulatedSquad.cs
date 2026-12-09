@@ -76,6 +76,9 @@ internal sealed class SimulatedSquad(BattleSnapshot world)
             case OrderClass.FollowOrder:
                 job = new(plan.OrderClass, context.IssuerPawn, null);
                 break;
+            case OrderClass.HoldPositionOrder:
+                job = new(plan.OrderClass, null, null);
+                break;
             case OrderClass.EscortOrder:
                 if (context.TargetActor is not { } protectedPawn ||
                     protectedPawn != world.SelectedFriendly &&

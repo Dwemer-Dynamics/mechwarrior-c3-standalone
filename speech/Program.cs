@@ -359,10 +359,10 @@ internal static class Mailbox
             if (!await CommitIsCurrentAsync(requestPath, item.Commit, cancellation))
                 continue;
 
-            var decodeStarted = traceTiming ? Stopwatch.GetTimestamp() : 0;
+            var decodeStarted = Stopwatch.GetTimestamp();
             var recognition = await speech.TranscribeAsync(item.Pcm, cancellation);
             var transcript = recognition.Text;
-            var decodeFinished = traceTiming ? Stopwatch.GetTimestamp() : 0;
+            var decodeFinished = Stopwatch.GetTimestamp();
             var request = item.Commit.Request;
             var command = ParseTranscript(transcript);
             var plan = request.Version == 2
@@ -417,8 +417,28 @@ internal static class Mailbox
                 if (plan.Resolution.Plan?.OrderClass == OrderClass.GoToLocationOrder)
                     RotateTrace(mailbox, "move-jobs");
                 RotateTrace(mailbox, "order-timing");
+                Console.Error.WriteLine(JsonSerializer.Serialize(new
+                {
+                    activity = "speech_order", request.Session, request.Utterance, recognition.AudioState,
+                    decodeMs = Math.Round(Stopwatch.GetElapsedTime(decodeStarted, decodeFinished).TotalMilliseconds, 1),
+                    plan.Source, plan.Resolution.Reason,
+                    order = plan.Resolution.Plan?.OrderClass,
+                    recipients = plan.Resolution.Plan?.OrderInfo.OrderRecipients,
+                }, Json));
                 if (traceIntent)
-                    TraceIntent(transcript, plan, request.Snapshot, request.Utterance);
+                {
+                    RotateTrace(mailbox, "speech-intent");
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(mailbox, "speech-intent.jsonl"),
+                            FormatIntentTrace(transcript, plan, request.Snapshot, request.Utterance, request.Session)
+                            + Environment.NewLine);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Could not write the optional transcript trace: {error.Message}");
+                    }
+                }
             }
         }
     }
@@ -513,7 +533,7 @@ internal static class Mailbox
         if (plan.OrderClass == OrderClass.AttackOrder && plan.OrderInfo.OrderContext.TargetActor is { } target)
             foreach (var binding in plan.Bindings)
                 lastAttacks[binding.Pawn] = target;
-        if (plan.OrderClass is OrderClass.FollowOrder or OrderClass.GoToLocationOrder)
+        if (plan.OrderClass is OrderClass.FollowOrder or OrderClass.GoToLocationOrder or OrderClass.HoldPositionOrder)
             foreach (var binding in plan.Bindings)
                 lastAttacks.Remove(binding.Pawn);
     }
@@ -551,7 +571,11 @@ internal static class Mailbox
     }
 
     internal static void TraceIntent(string transcript, TranscriptResolution plan, BattleSnapshot? snapshot,
-        Guid? utterance = null)
+        Guid? utterance = null) =>
+        Console.Error.WriteLine(FormatIntentTrace(transcript, plan, snapshot, utterance, null));
+
+    private static string FormatIntentTrace(string transcript, TranscriptResolution plan, BattleSnapshot? snapshot,
+        Guid? utterance, Guid? session)
     {
         var attackContext = snapshot is not null &&
             plan.Resolution.Reason is Reason.NoVisibleHostile or Reason.AmbiguousTarget
@@ -567,9 +591,9 @@ internal static class Mailbox
                 }).ToArray()
             }
             : null;
-        Console.Error.WriteLine(JsonSerializer.Serialize(new
+        return JsonSerializer.Serialize(new
         {
-            activity = "intent_observation", utterance, transcript, actualSource = plan.Source,
+            activity = "intent_observation", session, utterance, transcript, actualSource = plan.Source,
             actualReason = plan.Resolution.Reason,
             actualOrder = plan.Resolution.Plan?.OrderClass,
             recipients = plan.Resolution.Plan?.OrderInfo.OrderRecipients,
@@ -580,7 +604,7 @@ internal static class Mailbox
             plan.Intent, attackContext,
             attackTarget = plan.Resolution.Plan is { OrderClass: OrderClass.AttackOrder } order
                 ? order.OrderInfo.OrderContext.TargetActor : null
-        }, Json));
+        }, Json);
     }
 
     private static bool IsValidSnapshot(BattleSnapshot snapshot) =>

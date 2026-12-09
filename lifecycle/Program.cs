@@ -4,13 +4,15 @@ internal static class Program
 {
     public static int Main(string[] args)
     {
+        var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (args is ["diagnostics", ..])
+            return VoiceDiagnostics.Run(VoiceInstallation.SavedDirectory(localAppData), args[1..]);
         if (args is not ["game-session"])
             return 2;
 
         try
         {
-            var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var install = new VoiceInstallation(AppContext.BaseDirectory, localAppData);
             using var session = new Mutex(false, @"Local\MechWarriorC3.VoiceLifecycle");
             try

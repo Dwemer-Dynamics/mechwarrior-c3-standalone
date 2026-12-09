@@ -5,10 +5,10 @@ from stage1_attack_blueprint import (
 )
 from stage1_blueprint import GAMEPLAY, MATH, OBJECT, PAWN, SYSTEM, VICTORY, Node, Pin, _bool, _branch, _call, _world
 from stage1_mailbox_blueprint import SESSION, STRINGS, UTTERANCE, _concat, _find_node, _variable, bind_push_to_talk
-from stage1_move_blueprint import GroundCapture, move_destination
+from stage1_move_blueprint import GroundCapture, _project, move_destination
 from stage1_release_blueprint import MECH, _cast_actor, _cast_mech, _ecm_probe, _is_nonempty, _not, _valid, release_nodes
 from stage1_roster_blueprint import JSON, JSON_LIBRARY, MEMBER, MW, PLAYER, _foreach, _insert_after_marker, _object, _property
-from stage1_waypoint_blueprint import WaypointCapture
+from stage1_waypoint_blueprint import WaypointCapture, _location
 
 
 ACTOR = "/Script/Engine.Actor"
@@ -273,7 +273,7 @@ def _dispatch_order(consume, plan, bound, target_memory, ground, waypoints, esco
         for index, (tag, value) in enumerate((
             ("Follow", "followOrder"), ("Fire", "toggleHoldFireWeaponsFreeOrder"), ("ECM", "toggleECMMode"),
             ("Attack", "attackOrder"), ("Move", "goToLocationOrder"), ("CloseSelector", "closeLanceSelector"),
-            ("Escort", "escortOrder"),
+            ("Escort", "escortOrder"), ("HoldPosition", "holdPositionOrder"),
         ))
     ]
     nonfollow = _binary("C3IsEquipmentOrFire", MATH, "BooleanOR", (modes[1], "ReturnValue"),
@@ -286,8 +286,10 @@ def _dispatch_order(consume, plan, bound, target_memory, ground, waypoints, esco
                    (modes[4], "ReturnValue"), "bool", 6420, 5070)
     basic = _binary("C3SupportedBasicOrder", MATH, "BooleanOR", (jobs, "ReturnValue"),
                     (local_action, "ReturnValue"), "bool", 6650, 4740)
+    extended = _binary("C3ExtendedOrder", MATH, "BooleanOR", (modes[6], "ReturnValue"),
+                       (modes[7], "ReturnValue"), "bool", 6650, 4930)
     supported = _binary("C3SupportedOrder", MATH, "BooleanOR", (basic, "ReturnValue"),
-                        (modes[6], "ReturnValue"), "bool", 6940, 4740)
+                        (extended, "ReturnValue"), "bool", 6940, 4740)
     info = _get_json("C3ResponseOrderInfo", "JsonObject", "orderInfo", (plan, "ReturnValue"), 5520, 4940)
     ids = _get_json("C3ResponseRecipients", "JsonArray", "orderRecipients", (info, "ReturnValue"), 5830, 4940)
     size = _call("C3ResponseSize", JSON_LIBRARY, "Array_Length", 6110, 4940,
@@ -321,13 +323,38 @@ def _dispatch_order(consume, plan, bound, target_memory, ground, waypoints, esco
     escort_route = _branch("C3RouteEscort", 8790, 5870)
     modes[6].connect("ReturnValue", escort_route, "Condition")
     _link(nodes[-1], escort_route)
-    post_nodes = _stock_orders(escort_route, controller, pawn, recipients, filtered, modes,
+    hold_route = _branch("C3RouteHoldPosition", 9060, 5870)
+    modes[7].connect("ReturnValue", hold_route, "Condition")
+    _link(escort_route, hold_route, "else")
+    post_nodes = _stock_orders(hold_route, controller, pawn, recipients, filtered, modes,
                                info, plan, target_memory, ground, waypoints, trace)
     escort_nodes = escort.assign(escort_route, controller, pawn, recipients, filtered, info, bound)
-    return [kind, *modes, nonfollow, local_action, attack_or_follow, jobs, basic, supported, info, ids, size, minimum, maximum, controller, pawn,
+    hold_nodes = _hold_position(hold_route, controller, pawn, recipients, bound)
+    return [kind, *modes, nonfollow, local_action, attack_or_follow, jobs, basic, extended, supported, info, ids, size, minimum, maximum, controller, pawn,
             expected_pc, expected_pawn, pc_current, pawn_current, issuer_dead, issuer_alive,
-            *validated, selector, *recipient_count, *selector_nodes, filtered, *nodes, escort_route,
-            *post_nodes, *escort_nodes]
+            *validated, selector, *recipient_count, *selector_nodes, filtered, *nodes, escort_route, hold_route,
+            *post_nodes, *escort_nodes, *hold_nodes]
+
+
+def _hold_position(entry, controller, pawn, recipients, bound):
+    x, y = 10900, 9200
+    loop = _foreach("C3HoldPositionRecipients", None, x, y, category="int")
+    entry.connect("then", loop, "Exec")
+    recipients.connect(RECIPIENTS, loop, "Array")
+    slot = (loop, "Array Element")
+    binding = _map("C3HoldPositionMember", "Find", x + 260, y + 350, slot)
+    bound.connect("Variable", binding, "TargetMap")
+    position = _location("C3HoldPositionCurrentPoint", (binding, "Value"), x + 540, y + 350)
+    projected = _project("C3HoldPositionNavPoint", (position, "ReturnValue"), "2000, 2000, 2000", x + 800, y + 350)
+    valid = _guards("C3HoldPositionAvailable", [binding, projected], x + 280, y)
+    _link(loop, valid[0], "LoopBody")
+    single = Node("C3HoldPositionOnePilot", "K2Node_MakeArray", x + 1100, y + 300,
+                  [Pin("Array", "int", output=True, container="Array"), Pin("[0]", "int")], ("NumInputs=1",))
+    loop.connect("Array Element", single, "[0]")
+    context = _location_context("C3HoldPositionContext", pawn, (projected, "ProjectedLocation"), x + 1350, y + 340)
+    post = _stock_post("GoToLocationOrder", (valid[-1], "then"), controller, context, single,
+                       x + 1700, y, suffix="HoldPosition")
+    return [loop, binding, position, projected, *valid, single, context, *post]
 
 
 def _close_selector(entry, controller, ids, size):
@@ -620,17 +647,23 @@ def _post_move(route, controller, pawn, recipients, filtered, info, plan, ground
             coordinate_check, waypoint_route, permit_aim, *axes, request, *waypoint_nodes, *aim_nodes, *named_nodes]
 
 
-def _post_move_point(kind, entry, captured, request, controller, pawn, recipients, trace, ids, waypoint,
-                     x, y, defense_recipients=None):
-    reachable, checks = move_destination("C3" + kind + "Move", captured, (request, "ReturnValue"), entry, x, y)
-    explicit = Node("C3" + kind + "MoveContext", "K2Node_MakeStruct", x + 740, y + 375,
+def _location_context(name, pawn, location, x, y):
+    context = Node(name, "K2Node_MakeStruct", x, y,
                     [struct_pin("MWSquadCommandOrderContext", CONTEXT, output=True),
                      _object("IssuerPawn", PAWN), vector("TargetLocation")],
                     ('StructType=ScriptStruct\'"{}"\''.format(CONTEXT),
                      'ShowPinForProperties(0)=(PropertyName="IssuerPawn",bShowPin=True,bCanToggleVisibility=True)',
                      'ShowPinForProperties(1)=(PropertyName="TargetLocation",bShowPin=True,bCanToggleVisibility=True)'))
-    pawn.connect("ReturnValue", explicit, "IssuerPawn")
-    captured.connect("Value", explicit, "TargetLocation")
+    pawn.connect("ReturnValue", context, "IssuerPawn")
+    location[0].connect(location[1], context, "TargetLocation")
+    return context
+
+
+def _post_move_point(kind, entry, captured, request, controller, pawn, recipients, trace, ids, waypoint,
+                     x, y, defense_recipients=None):
+    reachable, destination, checks = move_destination("C3" + kind + "Move", captured,
+                                                       (request, "ReturnValue"), entry, x, y, waypoint=kind == "Waypoint")
+    explicit = _location_context("C3" + kind + "MoveContext", pawn, destination, x + 740, y + 375)
     post = _stock_post("GoToLocationOrder", (reachable, "then"), controller, explicit,
                        recipients, x + 970, y + 160, suffix=kind)
     posted = (post[-1], "then")
@@ -640,7 +673,7 @@ def _post_move_point(kind, entry, captured, request, controller, pawn, recipient
         _link(post[-1], both)
         posted = (both, "then_1")
         followups.append(both)
-    followups.extend(trace.schedule(kind, posted, (captured, "Value"), (ids, "ReturnValue"), waypoint,
+    followups.extend(trace.schedule(kind, posted, destination, (ids, "ReturnValue"), waypoint,
                                     x + 1950, y + 850))
     if defense_recipients is None:
         return [*checks, explicit, *post, *followups]

@@ -35,7 +35,7 @@ class OrderTiming:
                                 (self.response["C3Resolution"], "ReturnValue"), 4900, 8200)
         self.nodes = [self.reason]
 
-    def _record(self, tag, phase, session, utterance, order="", route="", reason="", ids=None):
+    def _record(self, tag, phase, session, utterance, order="", route="", reason="", ids=None, recipient=None):
         prefix = "C3Timing" + tag
         x, y = 16800, 4000 + len(self.nodes) * 48
         now = _real_time(prefix + "Now", x, y + 150)
@@ -49,6 +49,8 @@ class OrderTiming:
         ]
         if ids is not None:
             fields.append(("requestedRecipients", "JsonArray", ids))
+        if recipient is not None:
+            fields.append(("recipient", "Integer", recipient))
         row, parts = _json_object(prefix, fields, x + 490, y + 165)
         encode = _call(prefix + "Encode", JSON_LIBRARY, "Object_Pure_ToJsonString", x + 1100, y,
                        [_object("JsonObject", JSON + "Object"), Pin("PrettyPrint", "bool", default="false", auto_default="true"),
@@ -108,6 +110,15 @@ class OrderTiming:
             phase = "hudApplied" if route == "closeSelector" else "nativePosted"
             writer = self._record(name[2:], phase, self.session, self.utterance, order=kind, route=route, ids=ids)
             _after(self.orders[name], "then", writer)
+
+        hold_recipient = (self.orders["C3HoldPositionRecipients"], "Array Element")
+        posted = self._record("HoldPositionPosted", "nativePosted", self.session, self.utterance,
+                              order=kind, route="holdPosition", recipient=hold_recipient)
+        _after(self.orders["C3PostGoToLocationOrderHoldPosition"], "then", posted)
+        for index, reason in enumerate(("recipientChangedOrUnavailable", "holdPositionUnreachable")):
+            rejected = self._record("HoldPositionRejected" + str(index), "gameRejected", self.session, self.utterance,
+                                    order=kind, route="holdPosition", reason=reason, recipient=hold_recipient)
+            _link(self.orders["C3HoldPositionAvailable" + str(index)], rejected, "else")
 
         # These are terminal guards. Other branches retain their existing execution paths.
         rejects = {

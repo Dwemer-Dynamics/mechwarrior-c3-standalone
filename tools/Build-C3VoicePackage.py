@@ -37,7 +37,11 @@ def install_notices(archive, output):
     with ZipFile(archive) as source:
         for name in sorted(NOTICES):
             notice = PurePosixPath("Licenses") / name
-            (output / name).write_bytes(source.read(str(notice)))
+            try:
+                contents = source.read(str(notice))
+            except KeyError:
+                contents = source.read(str(PurePosixPath(MOD_NAME) / notice))
+            (output / name).write_bytes(contents)
 
 
 def build(args):
@@ -82,7 +86,8 @@ def build(args):
     (output_speech / "Models").mkdir()
     for model in MODELS:
         shutil.copy2(args.models / model, output_speech / "Models" / model)
-    shutil.copy2(ROOT / "lifecycle/README.txt", stage)
+    for name in ("README.txt", "C3 Diagnostics.cmd"):
+        shutil.copy2(ROOT / "lifecycle" / name, stage)
     (stage / "mod.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (stage / "Paks").mkdir()
     shutil.copy2(pak, stage / "Paks")

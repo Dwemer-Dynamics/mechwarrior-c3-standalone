@@ -9,6 +9,8 @@ C3 - Standalone for MechWarrior 5: Mercenaries (Windows x64)
 
 Try "Form on me", "Alpha Two, attack my target", or "Hold fire".
 An order without a pilot name or slot applies to the full lance.
+"Regroup" follows the commander. "Hold position" or "Stop" cancels
+travel by assigning each addressed pilot their own current position.
 
 MW5 starts the offline voice helper when the mission initializes. Both
 C3 processes exit with the game. The speech runtime uses Small English
@@ -18,6 +20,21 @@ When replacing the earlier watcher preview, run that preview's Disable
 Automatic Voice.cmd once and close any manually started C3 voice helper.
 Exit MW5 before replacing or removing the mod folder.
 
-Startup and shutdown diagnostics are in
-%LOCALAPPDATA%\MW5Mercs\Saved\C3Voice\lifecycle.log.
+Reporting a voice problem
+
+1. To capture what Whisper heard, open C3 Diagnostics.cmd in this mod
+   folder and select option 3 before starting MW5. This is optional.
+2. Reproduce the issue in a mission, exit MW5, then run C3 Diagnostics.cmd.
+   Select option 1 for startup, recognition outcome and game dispatch logs.
+   Select option 2 to include saved Whisper text from opted-in sessions.
+   C3 does not save the microphone audio or upload the ZIP.
+3. Review the ZIP on your desktop and attach it to your report in the
+   Dwemer Dynamics C3 Discord channel. Include what you said, the action
+   you expected, and which pilot, target, or waypoint you meant.
+   https://discord.com/channels/1109612896482246826/1578193567757901935
+4. Choose option 4 to turn transcript recording off again. Existing text
+   stays in speech-intent.jsonl and speech-intent.previous.jsonl in the
+   log folder. You can remove those files to clear saved transcripts.
+
+Logs are in %LOCALAPPDATA%\MW5Mercs\Saved\C3Voice.
 Third-party notices are in the Licenses folder.
