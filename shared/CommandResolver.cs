@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace C3;
@@ -45,14 +47,8 @@ internal static class CommandResolver
         var seenIds = new HashSet<int>();
         var seenPawns = new HashSet<ActorRef>();
         var callsignMatches = 0;
-        var baseCallsignPresent = false;
         var spokenCallsign = wholeLance || radioSlot is not null ? null : NormalizeCallsign(recipient, isSpeech);
         LanceMember[] matchingNames = spokenCallsign is null ? [] : MatchingCallsigns(snapshot, recipient, isSpeech);
-        // A trailing "to" or "too" may be part of the utterance, so a pilot with just the base
-        // callsign prevents recovery of a numbered callsign from that transcription.
-        var suffixStart = isSpeech && spokenCallsign is not null ? recipient.LastIndexOf(' ') : -1;
-        var unnumbered = suffixStart > 0 && (recipient[(suffixStart + 1)..] is "to" or "too")
-            ? NormalizeCallsign(recipient[..suffixStart], isSpeech: false) : null;
         foreach (var member in snapshot.Lance)
         {
             if (radioSlot is { } slot)
@@ -64,8 +60,6 @@ internal static class CommandResolver
             }
             else if (!wholeLance)
             {
-                baseCallsignPresent |= unnumbered is not null &&
-                    NormalizeCallsign(member.Callsign, isSpeech: false) == unnumbered;
                 if (!matchingNames.Contains(member))
                     continue;
             }
@@ -82,7 +76,7 @@ internal static class CommandResolver
 
         if (spokenCallsign is not null && callsignMatches == 0)
             return Resolution.Reject(Reason.UnknownCallsign);
-        if (!wholeLance && (callsignMatches > 1 || baseCallsignPresent))
+        if (!wholeLance && callsignMatches > 1)
             return Resolution.Reject(Reason.AmbiguousCallsign);
         if (bindings.Count == 0)
             return Resolution.Reject(Reason.NoEligibleRecipients);
@@ -92,7 +86,7 @@ internal static class CommandResolver
         ActorRef? target = null;
         WorldPoint? location = null;
         Waypoint? waypoint = null;
-        var markers = command.Waypoint is { } label ? MatchingWaypoints(snapshot, label) : [];
+        var markers = command.Waypoint is { } label ? MatchingWaypoints(snapshot, label, isSpeech) : [];
         if (command.UnmarkedDefense && command.Waypoint is { } sharedLabel)
         {
             // A named pilot can still be what the player meant after that pilot becomes unavailable.
@@ -122,12 +116,12 @@ internal static class CommandResolver
             {
                 var slot = AlphaSlot(command.EscortTarget, isSpeech);
                 var matches = slot is { } targetSlot
-                    ? snapshot.Lance.Where(member => member.Operational && targetSlot > 1 &&
+                    ? snapshot.Lance.Where(member => targetSlot > 1 &&
                         member.SquadMemberId == targetSlot).Take(2).ToArray()
-                    : MatchingCallsigns(snapshot, command.EscortTarget, isSpeech).Where(member => member.Operational).Take(2).ToArray();
+                    : MatchingCallsigns(snapshot, command.EscortTarget, isSpeech);
                 if (matches.Length > 1)
                     return Resolution.Reject(Reason.AmbiguousTarget);
-                target = matches.Length == 1 ? matches[0].Pawn : null;
+                target = matches is [{ Operational: true } member] ? member.Pawn : null;
             }
             if (target is null)
                 return Resolution.Reject(Reason.TargetUnavailable);
@@ -165,7 +159,7 @@ internal static class CommandResolver
         }
         if (orderClass == OrderClass.AttackOrder && target is null)
         {
-            var candidates = AttackCandidates(command, snapshot, bindings, lastAttacks);
+            var candidates = AttackCandidates(command, snapshot, bindings, lastAttacks, isSpeech);
             target = ChooseAttackTarget(candidates, snapshot.Reticle.HitActor, command.Aim == ReticleAttack.Mech);
             if (target is null)
                 return candidates.Count == 0 ? Resolution.Reject(Reason.NoVisibleHostile)
@@ -202,9 +196,20 @@ internal static class CommandResolver
         ? [] : snapshot.Waypoints.Where(marker => marker.Active &&
             string.Equals(marker.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    private static Waypoint[] MatchingWaypoints(BattleSnapshot snapshot, string name)
+    private static Waypoint[] MatchingWaypoints(BattleSnapshot snapshot, string name, bool isSpeech)
     {
         var matches = ActiveWaypoints(snapshot, name);
+        if (isSpeech && matches.Length == 0 && !snapshot.Waypoints.IsDefaultOrEmpty &&
+            !snapshot.Waypoints.Any(point => string.Equals(point.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            var canonical = name switch
+            {
+                "alfa" => "alpha", "charley" => "charlie", "juliett" => "juliet",
+                "whisky" => "whiskey", "fox trot" => "foxtrot", _ => null
+            };
+            if (canonical is not null)
+                return ActiveWaypoints(snapshot, canonical);
+        }
         if (matches.Length == 0 && CommandLanguage.SpokenWaypointNumber(name) is { } number && number != name)
             return ActiveWaypoints(snapshot, number);
         return matches;
@@ -230,18 +235,32 @@ internal static class CommandResolver
     };
 
     private static Dictionary<ActorRef, AimCandidate> AttackCandidates(SpokenCommand command, BattleSnapshot snapshot,
-        ImmutableArray<LanceMember>.Builder bindings, IReadOnlyDictionary<ActorRef, ActorRef>? lastAttacks)
+        ImmutableArray<LanceMember>.Builder bindings, IReadOnlyDictionary<ActorRef, ActorRef>? lastAttacks, bool isSpeech)
     {
         var candidates = new Dictionary<ActorRef, AimCandidate>();
         var requestedJenner = GetJennerModel(command.Chassis);
         var aimAtMech = command.Aim == ReticleAttack.Mech;
+        var requested = command.Chassis;
+        if (isSpeech && !aimAtMech && requestedJenner == JennerModel.Other && !string.IsNullOrEmpty(requested))
+        {
+            var names = snapshot.Contacts.Where(c => c.Kind is ContactKind.Mech or ContactKind.Unknown)
+                .SelectMany(c => new[] { c.Chassis, c.DisplayName }).OfType<string>();
+            if (!names.Contains(requested, StringComparer.OrdinalIgnoreCase))
+            {
+                var key = requested.Equals("adless", StringComparison.OrdinalIgnoreCase) ? "atlas" : ChassisKey(requested);
+                var alternatives = names.Where(n => key.Length > 0 && key.Equals(ChassisKey(n), StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+                if (alternatives.Length == 1)
+                    requested = alternatives[0];
+            }
+        }
         var viewport = aimAtMech && snapshot.Viewport is { X: > 0 and < float.MaxValue, Y: > 0 and < float.MaxValue }
             ? snapshot.Viewport : null;
         foreach (var contact in snapshot.Contacts)
         {
             if (!IsVisibleHostile(contact) ||
                 (aimAtMech ? !IsAimKind(contact, ReticleAttack.Mech)
-                    : !MatchesChassis(command.Chassis, requestedJenner, contact)))
+                    : !MatchesChassis(requested, requestedJenner, contact)))
                 continue;
 
             var distance = contact.DistanceCm is >= 0 and < float.MaxValue ? contact.DistanceCm : null;
@@ -314,8 +333,8 @@ internal static class CommandResolver
         if (contact.Kind is not (ContactKind.Mech or ContactKind.Unknown))
             return false;
         if (requestedJenner == JennerModel.Other)
-            return string.Equals(contact.Chassis, requested, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(contact.DisplayName, requested, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(requested, contact.Chassis, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(requested, contact.DisplayName, StringComparison.OrdinalIgnoreCase);
 
         var chassis = GetJennerModel(contact.Chassis, allowUnitCard: true);
         var display = GetJennerModel(contact.DisplayName ?? "", allowUnitCard: true);
@@ -323,6 +342,8 @@ internal static class CommandResolver
             chassis == JennerModel.Jenner || display == JennerModel.Jenner ? JennerModel.Jenner : JennerModel.Other;
         return requestedJenner == JennerModel.Jenner ? model != JennerModel.Other : model == JennerModel.Iic;
     }
+
+    private static string ChassisKey(string name) => name.Replace(" ", "").Replace("-", "");
 
     private static JennerModel GetJennerModel(string name, bool allowUnitCard = false)
     {
@@ -347,29 +368,68 @@ internal static class CommandResolver
         "alpha 2" or "alfa 2" => 2,
         "alpha 3" or "alfa 3" => 3,
         "alpha 4" or "alfa 4" => 4,
+        "alpha won" or "alfa won" when isSpeech => 1,
+        "alpha tree" or "alfa tree" when isSpeech => 3,
+        "alpha for" or "alfa for" or "alpha fore" or "alfa fore" when isSpeech => 4,
         _ => null
     };
 
     internal static LanceMember[] MatchingCallsigns(BattleSnapshot snapshot, string spoken, bool isSpeech)
     {
+        var matches = MatchCallsignName(snapshot, spoken, isSpeech);
+        if (isSpeech && matches.Length > 0)
+        {
+            // Whisper's "to" could start the next phrase. Test the base name with the
+            // same spelling rules as the numbered name, including for escort targets.
+            var words = spoken.ToLowerInvariant().Replace('-', ' ').Trim();
+            var split = words.LastIndexOf(' ');
+            if (split > 0 && words[(split + 1)..] is "to" or "too")
+                return [.. matches, .. MatchCallsignName(snapshot, words[..split], true)];
+        }
+        return matches;
+    }
+
+    private static LanceMember[] MatchCallsignName(BattleSnapshot snapshot, string spoken, bool isSpeech)
+    {
         var name = NormalizeCallsign(spoken, isSpeech);
+        if (name.Length == 0)
+            return [];
         var exact = snapshot.Lance.Where(member => NormalizeCallsign(member.Callsign, isSpeech) == name).ToArray();
         if (!isSpeech || exact.Length > 0)
             return exact;
 
         var spelling = SpeechCallsignKey(name);
+        if (spelling.Length == 0)
+            return [];
         return snapshot.Lance.Where(member => SpeechCallsignKey(NormalizeCallsign(member.Callsign, true)) == spelling)
             .ToArray();
     }
 
-    // Keep aliases limited to observed transcriptions. Never guess a pilot by edit distance.
-    private static string SpeechCallsignKey(string normalized) => normalized switch
+    // Compare the full name. Retain digits and word order, and let the resolver reject collisions.
+    private static string SpeechCallsignKey(string normalized)
     {
-        "busch" => "bush",
-        "wolff" => "wolf",
-        "mcmahan" => "mcmahon",
-        _ => normalized
-    };
+        if (normalized.Contains('-'))
+            normalized = NormalizeCallsign(normalized.Replace('-', ' '), isSpeech: true);
+        // Noisy recordings produced both spellings. Preserve any spoken slot suffix.
+        var end = normalized.IndexOf(' ');
+        var first = end < 0 ? normalized : normalized[..end];
+        if (first is "javlyn" or "javlin")
+            normalized = end < 0 ? "javelin" : "javelin" + normalized[end..];
+        var key = new StringBuilder(normalized.Length);
+        foreach (var c in normalized.Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark ||
+                c is ' ' or '-' or '\'' or '’')
+                continue;
+            if (key.Length > 0 && key[^1] == c && "bcdfghjklmnpqrstvwxyz".Contains(c))
+                continue;
+            key.Append(c);
+        }
+        return key.ToString() switch
+        {
+            "busch" => "bush", "mcmahan" => "mcmahon", "charley" => "charlie", var name => name
+        };
+    }
 
     internal static string NormalizeCallsign(string name, bool isSpeech)
     {

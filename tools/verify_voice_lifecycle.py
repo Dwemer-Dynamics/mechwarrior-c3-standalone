@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import time
 from zipfile import ZipFile
@@ -18,6 +19,9 @@ MOD = "MechWarriorC3"
 START = re.compile(r"Started voice helper (\d+) for MW5 process (\d+)\.")
 READY = "Local speech helper ready."
 TRANSCRIPT_ENABLED = "Local transcript diagnostics enabled."
+VULKAN_MODEL = "Local speech model ggml-small.en-q5_1.bin (Vulkan)."
+CPU_MODEL = "Local speech model ggml-base.en-q5_1.bin (Cpu)."
+CPU_RETRY = "Vulkan speech startup failed. Retrying on CPU for this game session."
 
 KERNEL = ctypes.WinDLL("kernel32", use_last_error=True)
 KERNEL.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
@@ -117,6 +121,8 @@ def run_checks(package, work):
         game = start_retail(duration=13)
         session = start_session()
         first = started(game, offset)
+        vulkan_available = VULKAN_MODEL in read_log()[offset:]
+        assert vulkan_available or CPU_MODEL in read_log()[offset:]
         assert TRANSCRIPT_ENABLED not in read_log()[offset:]
         assert start_session().wait(timeout=5) == 0
         assert sum(int(parent) == game.pid for _, parent in START.findall(read_log()[offset:])) == 1
@@ -143,9 +149,16 @@ def run_checks(package, work):
         game = start_retail()
         session = start_session()
         third = started(game, offset)
+        offset = len(read_log())
+        os.kill(third, signal.SIGTERM)
+        restarted = started(game, offset)
+        log_slice = read_log()[offset:]
+        assert restarted != third and not running(third) and CPU_RETRY not in log_slice
+        assert (VULKAN_MODEL if vulkan_available else CPU_MODEL) in log_slice
+        checks.append("A helper failure after readiness restarted with the same backend and model.")
         session.kill()
         session.wait(timeout=5)
-        wait_for(lambda: not running(third), "voice to exit after session host disappears", timeout=8)
+        wait_for(lambda: not running(restarted), "voice to exit after session host disappears", timeout=8)
         assert game.poll() is None
         checks.append("Losing the supervisor closed the helper even with the game still running.")
 
@@ -157,6 +170,36 @@ def run_checks(package, work):
         assert not running(fourth) and decoy.poll() is None and game.poll() is None
         assert f"Voice helper {fourth} stopped (0)." in read_log()
         checks.append("Disabling automatic voice closed the owned helper and left both game processes alone.")
+        game.terminate()
+        game.wait(timeout=5)
+
+        if vulkan_available:
+            small = installed / "Speech/Models/ggml-small.en-q5_1.bin"
+            original = work / small.name
+            small.rename(original)
+            try:
+                for failure in ("missing", "corrupt"):
+                    if failure == "corrupt":
+                        # A new file in the fixture, separate from the hard-linked package model.
+                        small.write_bytes(b"invalid Whisper model")
+                    configure(True)
+                    offset = len(read_log())
+                    game = start_retail()
+                    session = start_session()
+                    wait_for(lambda: READY in read_log()[offset:], f"CPU readiness after {failure} Vulkan model")
+                    log_slice = read_log()[offset:]
+                    assert log_slice.count(CPU_RETRY) == 1 and log_slice.count(CPU_MODEL) == 1
+                    assert log_slice.index(CPU_RETRY) < log_slice.index(CPU_MODEL) < log_slice.index(READY)
+                    helpers = [int(helper) for helper, parent in START.findall(log_slice) if int(parent) == game.pid]
+                    assert len(helpers) == 2 and not running(helpers[0]) and running(helpers[1])
+                    game.terminate()
+                    game.wait(timeout=5)
+                    assert session.wait(timeout=8) == 0 and not running(helpers[1])
+                    checks.append(f"A {failure} Vulkan Small model retried once on CPU Base, reached readiness and stopped with MW5.")
+            finally:
+                original.replace(small)
+        else:
+            checks.append("CPU Base reached readiness. Vulkan-specific failure checks require a Vulkan host.")
 
         diagnostics = work / "Collected Logs"
         diagnostics.mkdir()

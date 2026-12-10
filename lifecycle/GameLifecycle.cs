@@ -91,6 +91,7 @@ internal sealed class VoiceInstallation
 internal sealed class GameLifecycle(VoiceInstallation install)
 {
     private const int PollMilliseconds = 750;
+    private volatile bool _initializingVulkan;
 
     public void Run()
     {
@@ -125,20 +126,29 @@ internal sealed class GameLifecycle(VoiceInstallation install)
     {
         Process? voice = null;
         long retryAfter = 0;
+        var cpuOnly = false;
         try
         {
             while (!game.HasExited && install.Present && install.Enabled() != false)
             {
                 if (voice is { HasExited: true })
                 {
+                    // Drain redirected stderr before inspecting the last initialization marker.
+                    voice.WaitForExit();
                     install.Log($"Voice helper exited ({voice.ExitCode}).");
+                    if (!cpuOnly && voice.ExitCode != 0 && _initializingVulkan)
+                    {
+                        cpuOnly = true;
+                        retryAfter = 0;
+                        install.Log("Vulkan speech startup failed. Retrying on CPU for this game session.");
+                    }
                     voice.Dispose();
                     voice = null;
                 }
                 if (voice is null && Environment.TickCount64 >= retryAfter && install.Enabled() == true)
                 {
                     retryAfter = Environment.TickCount64 + 10000;
-                    try { voice = StartVoice(game.Id); }
+                    try { voice = StartVoice(game.Id, cpuOnly); }
                     catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException)
                     {
                         install.Log($"Could not start the voice helper. {error.Message}");
@@ -154,7 +164,7 @@ internal sealed class GameLifecycle(VoiceInstallation install)
         }
     }
 
-    private Process? StartVoice(int gameId)
+    private Process? StartVoice(int gameId, bool cpuOnly)
     {
         Directory.CreateDirectory(install.Mailbox);
         try
@@ -180,11 +190,18 @@ internal sealed class GameLifecycle(VoiceInstallation install)
             start.ArgumentList.Add("--trace-intent");
             install.Log("Local transcript diagnostics enabled.");
         }
+        if (cpuOnly)
+            start.ArgumentList.Add("--cpu");
         start.ArgumentList.Add("--managed-session");
 
+        _initializingVulkan = false;
         var voice = new Process { StartInfo = start };
         voice.ErrorDataReceived += (_, entry) =>
         {
+            if (entry.Data == VoiceStartup.BeginVulkan)
+                _initializingVulkan = true;
+            else if (entry.Data == VoiceStartup.EndVulkan)
+                _initializingVulkan = false;
             if (entry.Data is not null)
                 install.Log(entry.Data);
         };

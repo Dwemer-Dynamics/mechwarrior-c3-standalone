@@ -14,17 +14,24 @@ internal sealed class OfflineSpeech : IDisposable
     public const int MaxPcmBytes = SampleRate * MaxSeconds * sizeof(short);
     private readonly WhisperFactory _factory;
     private readonly WhisperProcessor _processor;
+    private readonly Action<string>? _reportVulkanStartup;
     public string ModelPath { get; }
     public RuntimeLibrary? Backend { get; }
 
-    public OfflineSpeech(string modelPath, bool cpuOnly, string? vulkanModelPath = null)
+    public OfflineSpeech(string modelPath, bool cpuOnly, string? vulkanModelPath = null,
+        Action<string>? reportStartup = null)
     {
         RuntimeOptions.RuntimeLibraryOrder = cpuOnly
             ? [RuntimeLibrary.Cpu]
             : [RuntimeLibrary.Vulkan, RuntimeLibrary.Cpu];
+        var reportPreferredStartup = cpuOnly ? null : reportStartup;
+        reportPreferredStartup?.Invoke(VoiceStartup.BeginVulkan);
         _ = WhisperFactory.GetRuntimeInfo();
         Backend = RuntimeOptions.LoadedLibrary;
         var useVulkan = !cpuOnly && Backend is RuntimeLibrary.Vulkan;
+        _reportVulkanStartup = useVulkan ? reportPreferredStartup : null;
+        if (!useVulkan)
+            reportPreferredStartup?.Invoke(VoiceStartup.EndVulkan);
         ModelPath = Path.GetFullPath(useVulkan && vulkanModelPath is not null ? vulkanModelPath : modelPath);
         if (!File.Exists(ModelPath))
             throw new FileNotFoundException($"The local speech model is missing: {ModelPath}", ModelPath);
@@ -49,50 +56,16 @@ internal sealed class OfflineSpeech : IDisposable
             _factory.Dispose();
             throw;
         }
+        _reportVulkanStartup?.Invoke(VoiceStartup.EndVulkan);
     }
 
     public async Task<SpeechRecognition> TranscribeAsync(byte[] pcm, CancellationToken cancellation)
     {
-        if (pcm.Length > MaxPcmBytes || pcm.Length % sizeof(short) != 0)
-            return new("", "invalidPcm", 0);
-        if (pcm.Length < SampleRate * sizeof(short) / 5)
-            return new("", "tooShort", 0);
-
-        var samples = new float[pcm.Length / sizeof(short)];
-        const int window = SampleRate / 25;
-        const double activeWindow = .00001225;
-        var totalPower = 0d;
-        var windowPower = 0d;
-        var peakMean = 0d;
-        var activeWindows = 0;
-        for (var i = 0; i < samples.Length; i++)
-        {
-            var sample = BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(i * sizeof(short))) / 32768f;
-            samples[i] = sample;
-            var square = sample * sample;
-            totalPower += square;
-            windowPower += square;
-            if ((i + 1) % window == 0)
-            {
-                var mean = windowPower / window;
-                peakMean = Math.Max(peakMean, mean);
-                if (mean >= activeWindow)
-                    activeWindows++;
-                windowPower = 0;
-            }
-        }
-
-        // Silence before and after a soft phrase should not suppress the phrase. Require more
-        // than one active window for quiet input so a single click cannot trigger the decoder.
-        var peakRms = Math.Sqrt(peakMean);
-        if (activeWindows < 2 && totalPower / samples.Length < .000016)
-            return new("", "tooQuiet", peakRms);
-        if (peakRms is > 0 and < .022)
-        {
-            var gain = (float)Math.Min(4d, .022 / peakRms);
-            for (var i = 0; i < samples.Length; i++)
-                samples[i] = Math.Clamp(samples[i] * gain, -1f, 1f);
-        }
+        // Give the CPU decoder a short lead-in before the first spoken consonant.
+        // Synthetic silence is excluded from the activity and gain measurements.
+        var (samples, rejection, peakRms) = PrepareAudio(pcm, Backend == RuntimeLibrary.Cpu ? SampleRate / 5 : 0);
+        if (rejection is not null)
+            return new("", rejection, peakRms);
 
         var segments = new List<string>();
         await foreach (var segment in _processor.ProcessAsync(samples, cancellation))
@@ -101,12 +74,64 @@ internal sealed class OfflineSpeech : IDisposable
         return new(text, text.Length == 0 ? "noSpeechDecoded" : "decoded", peakRms);
     }
 
+    internal static (float[] Samples, string? Rejection, double PeakRms) PrepareAudio(byte[] pcm, int leadIn = 0)
+    {
+        if (pcm.Length > MaxPcmBytes || pcm.Length % sizeof(short) != 0)
+            return ([], "invalidPcm", 0);
+        if (pcm.Length < SampleRate * sizeof(short) / 5)
+            return ([], "tooShort", 0);
+
+        var count = pcm.Length / sizeof(short);
+        var samples = new float[leadIn + count];
+        const int activityWindow = SampleRate / 100; // 10 ms
+        const int peakWindow = SampleRate / 25;      // 40 ms
+        const double activeMeanPower = .00001225;
+        var activityPower = 0d;
+        var peakWindowPower = 0d;
+        var peakMean = 0d;
+        var activeWindows = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var sample = BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(i * sizeof(short))) / 32768f;
+            samples[leadIn + i] = sample;
+            var square = sample * sample;
+            activityPower += square;
+            if ((i + 1) % activityWindow != 0 && i != count - 1)
+                continue;
+            if (activityPower >= activityWindow * activeMeanPower)
+                activeWindows++;
+            peakWindowPower += activityPower;
+            activityPower = 0;
+            if ((i + 1) % peakWindow == 0 || i == count - 1)
+            {
+                peakMean = Math.Max(peakMean, peakWindowPower / peakWindow);
+                peakWindowPower = 0;
+            }
+        }
+
+        // A single click may cross a frame boundary or dominate the entire clip's RMS.
+        // Require activity across four 10 ms frames, regardless of the surrounding silence.
+        var peakRms = Math.Sqrt(peakMean);
+        if (activeWindows < 4)
+            return ([], "tooQuiet", peakRms);
+        if (peakRms is > 0 and < .022)
+        {
+            var gain = (float)Math.Min(4d, .022 / peakRms);
+            for (var i = 0; i < samples.Length; i++)
+                samples[i] = Math.Clamp(samples[i] * gain, -1f, 1f);
+        }
+
+        return (samples, null, peakRms);
+    }
+
     public async Task WarmUpAsync(CancellationToken cancellation)
     {
         // Prime the native backend before opening the first press-to-talk capture.
+        _reportVulkanStartup?.Invoke(VoiceStartup.BeginVulkan);
         await foreach (var _ in _processor.ProcessAsync(new float[SampleRate], cancellation))
         {
         }
+        _reportVulkanStartup?.Invoke(VoiceStartup.EndVulkan);
     }
 
     public static byte[] ReadReplay(string path)

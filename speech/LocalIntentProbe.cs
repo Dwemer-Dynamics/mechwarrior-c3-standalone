@@ -66,13 +66,22 @@ internal static class LocalIntentProbe
             return new(IntentStatus.BlockedWording);
 
         var pauses = AddressPause.Matches(text);
-        if (pauses.Count > 1)
-            return new(IntentStatus.BlockedWording);
-        if (pauses.Count == 1)
+        if (pauses.Count > 0)
         {
             var pause = pauses[0];
             var address = text[..pause.Index].TrimEnd();
             var body = text[(pause.Index + pause.Length)..].TrimStart();
+            if (IsKnownAddress(address, snapshot))
+                body = CommandLanguage.NormalizeSpeechTranscript(body);
+            if (AddressPause.IsMatch(body))
+                return new(IntentStatus.BlockedWording);
+            // A final vocative must match the live roster or an explicit group/slot.
+            // A bare escort verb followed by a name could instead name the protected unit.
+            if (pause.Value == "," && IsKnownAddress(body, snapshot) && !IsKnownAddress(address, snapshot) &&
+                address is not ("protect" or "guard" or "escort") &&
+                (address != "attack" || CommandResolver.AlphaSlot(body, true) is not null || CommandLanguage.IsLance(body)) &&
+                MatchBody(address) is { } trailing)
+                return ResolveChecked(trailing with { Recipient = body });
             if (pause.Value != "," && MatchBody(address) is not null)
                 return new(IntentStatus.BlockedWording);
             return address.Length > 0 && MatchBody(body) is { } addressed

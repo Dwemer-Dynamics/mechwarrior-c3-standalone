@@ -20,29 +20,33 @@ internal static class CommandLanguage
 {
     private const string SpokenWaypointLabels = "alpha|bravo|charlie|delta|echo|foxtrot|golf|hotel|india|juliet|kilo|" +
         "lima|mike|november|oscar|papa|quebec|romeo|sierra|tango|uniform|victor|whiskey|x-ray|x ray|yankee|zulu";
-    private const string WaypointLabel = SpokenWaypointLabels + "|[0-9]+";
+    private const string WaypointLabel = SpokenWaypointLabels + "|alfa|charley|juliett|whisky|fox trot|[0-9]+";
     private const string MarkerWord = @"way ?point|check ?point|nav(?:[ -]point|point| marker)?|navigation (?:point|marker)";
     private static readonly Regex BlockedWording = new(
         """["“”‘;:()\[\]]|\b(?:not|never|don't|dont|cannot|can't|cant|unless|until|if|instead|excluding|without|belay|abort|scratch that|cancel (?:the )?attack|(?:i|he|she|they|you) (?:said|heard|told))\b""",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex JoinedOrders = new(
-        @"\b(?:(?<!\btarget )(?<!\bgo )and|or|then) (?:attack|engage|shoot|fire|move|follow|hold|stop|dismiss|toggle|switch|close|escort|defend|guard|protect|cover)\b",
+        @"\b(?:(?<!\btarget )(?<!\bgo )(?<!\bgo ahead )and|or|then) (?:attack|engage|shoot|fire|move|follow|hold|stop|dismiss|toggle|switch|close|escort|defend|guard|protect|cover)\b",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex PoliteQuestion = new(
-        @"\b(?:can|could|would|will) you (?>(?:please )?)\S+ [^!?]+\?$",
+        @"\b(?:can|could|would|will) you (?:please )?[^!?]+\?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex SpeechLead = new(
         @"^(?:(?:ok(?:ay)?|all right|alright|uh|um)[,.]? )+", RegexOptions.CultureInvariant);
     private static readonly Regex SpeechTail = new(
         @"(?:,? (?:guys|folks))$", RegexOptions.CultureInvariant);
     private static readonly Regex RepeatedSpeech = new(@"^(.{1,160}) \1$", RegexOptions.CultureInvariant);
+    private static readonly Regex NegativeFireImperative = new(
+        @"^(?<address>(?:[\p{L}\d '-]{1,48}, *)?)(?:don't|don’t|do not) (?:shoot|fire|open fire)[.!]?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, SpokenCommand> ExactOrders = BuildExactOrders();
     private static readonly string[] WaypointMoveLeads =
     [
         "go to", "move to", "head to", "head over to", "advance to", "proceed to", "get to", "make for",
         "push to", "reposition to", "relocate to", "travel to", "rally at", "rendezvous at",
         "regroup at", "move up to", "set course for", "navigate to", "vector to", "route to", "make tracks for",
-        "advance straight to", "make your way over to", "head for"
+        "advance straight to", "make your way over to", "make your way to", "head for", "roll to",
+        "swing to", "advance on", "push toward", "head toward", "rally to"
     ];
     private static readonly Regex LabeledDestination = new(
         $@"^(?:the )?(?<name>{WaypointLabel})(?: (?:{MarkerWord}))?$", RegexOptions.CultureInvariant);
@@ -77,12 +81,17 @@ internal static class CommandLanguage
         "put your fire on ", "put your fire into ", "scrap ", "hammer ", "burn down ", "shoot ",
         "go hit ", "go and hit ", "go attack ", "go and attack ", "go engage ", "go and engage ",
         "go shoot ", "go and shoot ", "put rounds into ", "pour fire into ",
-        "drop ", "focus ", "smash ", "burn ", "whack ", "blast ", "switch fire to "
+        "drop ", "focus ", "smash ", "burn ", "whack ", "blast ", "switch fire to ",
+        "prioritize ", "put fire on ", "put rounds on ", "knock out ", "fire into "
     ];
 
     public static bool TryParse(string input, out SpokenCommand command, bool isSpeech = false)
     {
         command = default;
+        if (input.Length > 640)
+            return false;
+        if (isSpeech)
+            input = NegativeFireImperative.Replace(input.Trim(), "${address}hold fire");
         if (IsBlocked(input))
             return false;
         var normalized = Normalize(input).TrimEnd('.', '!', '?');
@@ -144,11 +153,11 @@ internal static class CommandLanguage
             return false;
 
         // Normalize known transcriptions in fixed order words without rewriting names in slots.
+        if (normalized.StartsWith("go ahead and ", StringComparison.Ordinal))
+            normalized = normalized["go ahead and ".Length..];
         var exact = NormalizeCrosshair(normalized).Replace('’', '\'')
             .Replace("weapons-free", "weapons free", StringComparison.Ordinal)
             .Replace("hold-fire", "hold fire", StringComparison.Ordinal);
-        if (exact.StartsWith("go ahead and ", StringComparison.Ordinal))
-            exact = exact["go ahead and ".Length..];
         if (exact is "on my 6" or "form on my 6" or "stick to my 6")
             exact = exact[..^1] + "six";
         if (isSpeech && exact is "seas fire" or "seize fire")
@@ -158,6 +167,11 @@ internal static class CommandLanguage
             if (order.OrderClass == OrderClass.CloseLanceSelector && !IsLance(recipient))
                 return false;
             command = order with { Recipient = recipient };
+            return true;
+        }
+        if (isSpeech && exact is "guard" or "protect" or "escort")
+        {
+            command = new(recipient, OrderClass.EscortOrder, EscortTarget: "my target");
             return true;
         }
         if (isSpeech && exact == "close lans orders" && IsLance(recipient))
@@ -216,6 +230,8 @@ internal static class CommandLanguage
         var separator = target.IndexOf(' ');
         var article = separator > 0 ? target[..separator] : "";
         var noun = article is "that" or "this" or "the" ? target[(separator + 1)..] : target;
+        if (noun.StartsWith("hostile ", StringComparison.Ordinal) || noun.StartsWith("enemy ", StringComparison.Ordinal))
+            noun = noun[(noun.IndexOf(' ') + 1)..];
         var aimedType = AimedType.Match(NormalizeCrosshair(noun).Replace('’', '\''));
         var aim = (aimedType.Success ? aimedType.Groups["kind"].Value : noun) switch
         {
@@ -330,10 +346,14 @@ internal static class CommandLanguage
             "follow my path", "stay on my tail", "stack up behind me", "come with me",
             "back to me", "come-to-me", "tuck in behind the lead mech", "tail me for a bit",
             "fall in on my tail", "fall back in with me", "come on over and join up with me",
+            "trail my mech", "trail me", "rejoin the formation", "get back in line", "rally back to me",
+            "form back up", "form up on the commander", "stick to my wing", "keep station on me",
             "reform behind my mech", "fall back onto my position", "return to the commander's position");
 
         Add(new("", OrderClass.HoldPositionOrder),
-            "stop", "hold position", "hold your position", "stay put", "stop moving");
+            "stop", "hold position", "hold your position", "stay put", "stop moving", "hold here",
+            "halt", "halt here", "hold where you are", "stay where you are", "stay right there",
+            "hold your ground", "maintain position", "maintain your position", "stop where you are");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.HoldFire),
             "hold fire", "cease fire", "ceasefire", "stop shooting", "stop shooting for now",
@@ -348,7 +368,8 @@ internal static class CommandLanguage
             "keep your barrels cold", "guns down", "keep the guns quiet", "hold all weapons fire",
             "set weapons to hold fire", "put your guns on hold", "stand down your weapons",
             "keep every weapon on hold", "hold your shots", "keep the weapons quiet for me",
-            "cut the shooting", "cease any shooting right now");
+            "cut the shooting", "cease any shooting right now", "check your fire", "hold all shots",
+            "keep your finger off the trigger", "cease shooting");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.WeaponsFree),
             "weapons free", "resume fire", "fire at will", "all fire", "attack", "you are cleared to fire",
@@ -364,7 +385,9 @@ internal static class CommandLanguage
             "fire as needed", "clear to fire", "clear to engage", "you are clear to engage", "shoot at will",
             "unrestricted fire", "you're weapons free", "you are weapons free", "guns free",
             "permission to fire granted", "take the safeties off", "open fire", "guns hot", "free fire",
-            "you may open fire", "resume engaging", "cleared hot");
+            "you may open fire", "resume engaging", "cleared hot", "weapons hot", "go weapons hot",
+            "fire at your discretion", "engage at discretion", "engage at your discretion",
+            "return to weapons free", "weapons are clear to fire");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder),
             "toggle fire mode", "switch fire mode", "cycle fire mode", "cycle firing authorization",
@@ -398,6 +421,7 @@ internal static class CommandLanguage
             "toggle your ecm", "cycle your ecm", "swap your ecm mode", "switch ecm settings",
             "cycle your countermeasures", "change up your ecm mode", "next ecm setting",
             "cycle up to the next ecm setting", "switch the countermeasures to the other mode",
+            "cycle the jammer setting", "cycle your ecm mode", "change your ecm mode",
             "go to the next setting on countermeasures", "step to the next electronic countermeasures mode"
         ];
         foreach (var phrase in ecmPhrases)
@@ -567,6 +591,7 @@ internal static class CommandLanguage
             : text;
     }
 
-    internal static bool IsLance(string recipient) => recipient is "everyone" or "lance" or "all lancemates"
+    internal static bool IsLance(string recipient) => recipient is "everyone" or "everybody" or "the whole lance"
+        or "the entire lance" or "lance" or "all lancemates"
         or "all of you" or "whole lance" or "entire lance" or "lancemates" or "all of the lance" or "squad" or "all units";
 }

@@ -11,6 +11,10 @@ Try "Form on me", "Alpha Two, attack my target", or "Hold fire".
 An order without a pilot name or slot applies to the full lance.
 "Regroup" follows the commander. "Hold position" or "Stop" cancels
 travel by assigning each addressed pilot their own current position.
+You may also say "Attack that, Alpha Two." Select a friendly and say
+"Alpha Two, guard" to assign an escort. "Check your fire" stops
+shooting. "Go weapons hot" permits firing. If a name is unclear or
+shared by two pilots, address the pilot by their Alpha slot.
 
 MW5 starts the offline voice helper when the mission initializes. Both
 C3 processes exit with the game. The speech runtime uses Small English

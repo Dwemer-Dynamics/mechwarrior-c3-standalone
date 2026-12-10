@@ -8,6 +8,10 @@ C3 adds offline English voice orders to single-player MechWarrior 5: Mercenaries
 
 Say “Form on me” to address the entire lance or “Alpha Two, follow me” to address slot two. See the [Nexus page draft](docs/NEXUS-PAGE.md) for more orders, setup details, and troubleshooting.
 
+You can also say the address last, as in “Attack that, Alpha Two.” With a friendly selected, “Alpha Two, guard” assigns an escort. “Hold your ground” stops movement, “Check your fire” stops shooting, and “Go weapons hot” permits firing. “Go to waypoint Charlie” moves to a marker. “Defend waypoint Charlie” also sets weapons free there.
+
+C3 checks pilot names and waypoint labels against the current mission. If two pilots sound alike, use **Alpha Two**, **Alpha Three**, or **Alpha Four**. Say the slot number clearly. If you use “to” and both a numbered pilot and their unnumbered namesake are present, C3 skips the order.
+
 ## Report an order that failed
 
 Double-click **C3 Diagnostics.cmd** in the mod folder. Attach the **C3-Report** ZIP from your Windows desktop and include what you said and what you expected. [Dwemer Dynamics C3 Discord channel](https://discord.com/channels/1109612896482246826/1578193567757901935)

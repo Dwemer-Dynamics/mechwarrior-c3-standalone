@@ -60,7 +60,8 @@ internal static class Program
                 return 0;
             }
 
-            using var speech = new OfflineSpeech(args[1], cpuOnly, vulkanModel);
+            using var speech = new OfflineSpeech(args[1], cpuOnly, vulkanModel,
+                managedSession ? Console.Error.WriteLine : null);
             if (args[0] is "--listen" or "--listen-replay")
             {
                 Console.Error.WriteLine($"Local speech model {Path.GetFileName(speech.ModelPath)} ({speech.Backend}).");
@@ -533,7 +534,7 @@ internal static class Mailbox
         if (plan.OrderClass == OrderClass.AttackOrder && plan.OrderInfo.OrderContext.TargetActor is { } target)
             foreach (var binding in plan.Bindings)
                 lastAttacks[binding.Pawn] = target;
-        if (plan.OrderClass is OrderClass.FollowOrder or OrderClass.GoToLocationOrder or OrderClass.HoldPositionOrder)
+        if (plan.OrderClass is OrderClass.FollowOrder or OrderClass.GoToLocationOrder or OrderClass.HoldPositionOrder or OrderClass.EscortOrder)
             foreach (var binding in plan.Bindings)
                 lastAttacks.Remove(binding.Pawn);
     }
@@ -564,8 +565,16 @@ internal static class Mailbox
         var clarifiedEscort = exact.Reason == Reason.TargetUnavailable &&
             command is { OrderClass: OrderClass.EscortOrder } &&
             alternative?.Plan is { OrderClass: OrderClass.EscortOrder };
+        // An explicit marker accepts free text, including a trailing "please" or "now".
+        // Only recover a live marker if the fuller literal name was absent.
+        var clarifiedWaypoint = exact.Reason == Reason.UnknownWaypoint && command.Value.Waypoint is { } literal &&
+            alternative?.Plan?.Waypoint is not null &&
+            !snapshot.Waypoints.Any(w => w.Name.Equals(literal, StringComparison.OrdinalIgnoreCase)) &&
+            (literal.EndsWith(" please", StringComparison.Ordinal) || literal.EndsWith(" now", StringComparison.Ordinal)) &&
+            alternative.Plan.OrderClass == command.Value.OrderClass &&
+            alternative.Plan.RequestedFireMode == command.Value.RequestedFireMode;
         if (alternative?.Plan is not null &&
-            (clarifiedEscort || exact.Reason is Reason.UnsupportedCommand or Reason.UnknownCallsign or Reason.NoVisibleHostile))
+            (clarifiedEscort || clarifiedWaypoint || exact.Reason is Reason.UnsupportedCommand or Reason.UnknownCallsign or Reason.NoVisibleHostile))
             return new(alternative, intent);
         return new(exact, intent);
     }

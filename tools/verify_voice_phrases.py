@@ -19,6 +19,68 @@ NUMBERED_WAYPOINTS = (*STOCK_WAYPOINTS, "Golf", "Hotel")
 
 
 def cases():
+    for phrase, ids in (("Attack that, Alpha Two", [2]), ("Attack that!", [2, 3, 4])):
+        yield phrase, "radio_aim", ATTACK, ids, "atlas-east", None
+    for phrase, ids in (("Go weapons hot, Alpha for", [4]), ("Attack, Alfa tree", [3]),
+                        ("Fire at your discretion", [2, 3, 4])):
+        yield phrase, "radio_slots", FIRE, ids, None, "weaponsFree"
+    for phrase in ("Don't shoot", "Do not open fire.", "Alpha Two, don’t fire!", "Check your fire, Alpha Two"):
+        yield phrase, "radio_slots", FIRE, [2] if "Alpha" in phrase else [2, 3, 4], None, "holdFire"
+    for phrase in ("Maintain your position", "Stay where you are", "Halt", "Hold your ground"):
+        yield phrase, "baseline", "holdPositionOrder", ALL, None, None
+    for phrase in ("Everybody, form back up", "The whole lance, trail my mech", "Rally back to me"):
+        yield phrase, "baseline", FOLLOW, ALL, None, None
+    for phrase in ("Follow me, Alpha Three", "Can you trail my mech, Alpha Three?",
+                   "Alpha tree, uh, follow me", "Alfa tree, could you regroup?"):
+        yield phrase, "radio_slots", FOLLOW, [3], None, None
+    yield "Guard, Alpha Two", "radio_selected_friendly", None, None, None, None
+    for phrase, ids in (("Alpha Two, protect", [2]), ("Escort", [2, 3, 4])):
+        yield phrase, "radio_selected_friendly", ESCORT, ids, "selected-ally", None
+    for phrase, waypoint in (("Roll to nav Charley", "charlie"), ("Swing to waypoint Alfa", "alpha"),
+                             ("Head toward Fox Trot", "foxtrot"), ("Go to waypoint Charlie please", "charlie"),
+                             ("Go to waypoint Charlie, Alpha Two", "charlie")):
+        yield phrase, "radio_slots", MOVE, [2] if "Two" in phrase else [2,3,4], None, waypoint
+    yield "Defend waypoint Charley please", "radio_slots", MOVE, [2,3,4], None, "charlie"
+    yield "Go to waypoint Charley", "literal_charley", MOVE, [2,3,4], None, "literal-charley"
+    yield "Go to waypoint Charley", "inactive_charley", None, None, None, None
+    yield "Viper, guard Charley", "charlie_collision", None, None, None, None
+    yield "Alpha Two, prioritize that hostile Hunch Back", "radio_aim", ATTACK, [2], "hunchback", None
+    yield "Go ahead and fire into the hostile building in my sights", "aim_building", ATTACK, ALL, "turret", None
+    yield "Alpha Three, change your ECM mode", "radio_slots", "toggleECMMode", [3], None, None
+    for phrase in ("Javlyn 2, form on me", "Javlin two, follow me", "Javelin-two, follow me"):
+        yield phrase, "baseline", FOLLOW, [42], None, None
+    yield "Everyone, hit that adless", "baseline", ATTACK, ALL, "atlas-east", None
+    yield "Attack that Adless", "literal_adless", ATTACK, ALL, "adless", None
+    yield "Attack that Atlas", "only_adless", None, None, None, None
+    yield "Attack that Adless", "unavailable_literal_adless", None, None, None, None
+    for phrase in ("Javlyn to, form on me", "Javlin too form on me", "Viper, escort Javlyn to"):
+        yield phrase, "number_conflict", None, None, None, None
+    yield "Javlyn two, form on me", "number_conflict", FOLLOW, [42], None, None
+    yield "Attack Cross Hair", "chassis_collision", ATTACK, ALL, "cross-spaced", None
+    yield "Attack Crosshair", "chassis_collision", ATTACK, ALL, "cross-joined", None
+    yield "Attack Cross-Hair", "chassis_collision", None, None, None, None
+    for phrase in ("O Neil, follow me", "Follow me, O’Neil", "Oneil, follow me",
+                   "Muller, follow me", "Keler, follow me"):
+        slot = 2 if "neil" in phrase.lower() else 3 if "muller" in phrase.lower() else 4
+        yield phrase, "name_variants", FOLLOW, [slot], None, None
+    yield "Alpha Two, escort Muller", "name_variants", ESCORT, [2], "javelin-mech", None
+    yield "O Neil, follow me", "name_collision", None, None, None, None
+    yield "Alpha Four, escort O Neil", "lost_name_collision", None, None, None, None
+    for phrase, scene in (
+        ("Don't hold fire", "radio_slots"), ("Do not shoot that Atlas", "radio_slots"),
+        ("I said, don't fire", "radio_slots"), ("Don't shoot?", "radio_slots"),
+        ("Don't shoot then follow me", "radio_slots"), ("Alpha One, don't shoot", "radio_slots"),
+        ("Don't follow me, Alpha Three", "radio_slots"), ("Hold fire, stranger", "radio_slots"),
+        ("Viper, follow me, Rook", "baseline"), ("Follow me, AI Pilot", "radio_slots"),
+        ("Oh fire!", "baseline"), ("Piper, following", "baseline"),
+        ("Go to waypoint Charley or Bravo", "radio_slots"), ("Guard", "baseline"),
+        ("Alpha won, follow me", "radio_slots"), ("Alpha five, hold fire", "radio_slots"),
+        ("Miller, follow me", "name_variants"), ("Go ahead and prioritize that friendly Hunchback", "baseline"),
+        ("Javlyn 3, follow me", "baseline"), ("Javlyn, follow me", "baseline"),
+        ("Go ahead and fire into the building then follow me", "aim_building"),
+        ("Everyone, hit that adless", "adless_unseen")
+    ):
+        yield phrase, scene, None, None, None, None
     for phrase in ("Form on me, guys.", "Okay, form on me.", "Form on me. Form on me.",
                    "Form. On me.", "Form on me form on me.", "Regroup"):
         yield phrase, "tester_callsigns", FOLLOW, [2, 3, 4], None, None
@@ -268,6 +330,19 @@ def main():
     radio["lance"] = [{**member, "squadMemberId": slot, "callsign": "AI Pilot"}
                       for slot, member in enumerate(radio["lance"][1:], start=2)]
     scenes["radio_slots"] = radio
+    scenes["radio_aim"] = {**radio, "reticle": scenes["split_aim"]["reticle"]}
+    scenes["name_variants"] = copy.deepcopy(radio)
+    for member, name in zip(scenes["name_variants"]["lance"], ("O'Neil", "Müller", "Keller")):
+        member["callsign"] = name
+    scenes["name_collision"] = copy.deepcopy(scenes["name_variants"])
+    scenes["name_collision"]["lance"][1]["callsign"] = "O-Neil"
+    scenes["lost_name_collision"] = copy.deepcopy(scenes["name_collision"])
+    scenes["lost_name_collision"]["lance"][1]["operational"] = False
+    scenes["literal_charley"] = copy.deepcopy(radio)
+    scenes["literal_charley"]["waypoints"].append(
+        {**radio["waypoints"][2], "name": "Charley", "marker": {"id": "literal-charley", "generation": 1}})
+    scenes["inactive_charley"] = copy.deepcopy(scenes["literal_charley"])
+    scenes["inactive_charley"]["waypoints"][-1]["active"] = False
     scenes["tester_callsigns"] = copy.deepcopy(radio)
     for member, name in zip(scenes["tester_callsigns"]["lance"], ("Busch", "Wolff", "Mcmahan")):
         member["callsign"] = name
@@ -326,6 +401,17 @@ def main():
         aimed = hostile(identity, kind)
         scenes[name]["contacts"].append(aimed)
         scenes[name]["reticle"]["hitActor"] = aimed["actor"]
+    scenes["literal_adless"] = copy.deepcopy(baseline)
+    scenes["literal_adless"]["contacts"].append(hostile("adless", "Mech", displayName="Adless"))
+    scenes["only_adless"] = {**baseline, "contacts": [hostile("adless", "Mech", displayName="Adless")]}
+    scenes["unavailable_literal_adless"] = copy.deepcopy(scenes["literal_adless"])
+    scenes["unavailable_literal_adless"]["contacts"][-1]["visibility"] = "Occluded"
+    scenes["number_conflict"] = copy.deepcopy(baseline)
+    scenes["number_conflict"]["lance"][3]["callsign"] = "Javelin"
+    scenes["adless_unseen"] = {**baseline, "contacts": []}
+    scenes["chassis_collision"] = {**baseline, "contacts": [
+        hostile("cross-spaced", "Mech", displayName="Cross Hair"),
+        hostile("cross-joined", "Mech", displayName="Crosshair")]}
     scenes["mech_projection"] = copy.deepcopy(baseline)
     scenes["mech_projection"].update(reticle={}, viewport={"x": 1920, "y": 1080})
     for contact, x, distance in zip(scenes["mech_projection"]["contacts"], (1500, 972, 760), (4000, 15000, 10000)):
