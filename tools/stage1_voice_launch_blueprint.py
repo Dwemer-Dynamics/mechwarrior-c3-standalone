@@ -1,6 +1,6 @@
 """Start the bundled voice session host from the MW5 bridge."""
 
-from stage1_blueprint import Node, Pin, SYSTEM, VICTORY, _bool, _branch, _call, _world
+from stage1_blueprint import MATH, Node, Pin, SYSTEM, VICTORY, _bool, _branch, _call, _world, _writer
 from stage1_mailbox_blueprint import _attach, _concat
 
 
@@ -45,5 +45,19 @@ def voice_launch_graph(graph):
     present.connect("then", launch, "execute")
     absolute.connect("ReturnValue", launch, "FullPathOfProgramToRun")
     mode.connect("Array", launch, "CommandlineArgs")
-    nodes = (standalone, local, project, relative, absolute, exists, present, mode, launch)
+    saved = _call("C3VoiceLaunchDir", SYSTEM, "GetProjectSavedDirectory", 4630, y + 500,
+                  [Pin("ReturnValue", "string", output=True)], pure=True)
+    started = _call("C3VoiceHasPID", MATH, "Greater_IntInt", 4730, y + 200,
+                    [Pin("A", "int"), Pin("B", "int", default="0"), _bool()], pure=True)
+    status = _branch("C3VoiceCheckPID", 4970, y)
+    launch.connect("then", status, "execute")
+    launch.connect("ProcessId", started, "A")
+    started.connect("ReturnValue", status, "Condition")
+    nodes = [standalone, local, project, relative, absolute, exists, present, mode, launch, saved, started, status]
+    for index, (branch, pin, token) in enumerate(((status, "then", "launchRequested"),
+                                                 (status, "else", "launchFailed"), (present, "else", "missingHost"))):
+        marker = _writer("C3VoiceStatus" + str(index), 5240, y + index * 260, "C3-voice-launch.txt", token)
+        saved.connect("ReturnValue", marker, "SaveDirectory")
+        branch.connect(pin, marker, "execute")
+        nodes.append(marker)
     return graph + "\n".join(node.serialize() for node in nodes) + "\n"

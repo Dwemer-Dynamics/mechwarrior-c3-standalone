@@ -107,14 +107,25 @@ class GroundCapture:
         return self.memory("C3RecallPointedMove", "Find", x, y, "$aim", None)
 
 
-def move_destination(prefix, captured, requested, entry, x, y):
+def move_destination(prefix, captured, requested, entry, x, y, *, waypoint=False):
     point = (captured, "Value")
     distance = _distance(prefix + "EchoedPointDistance", point, requested, x, y + 440)
     equal, check = _compare(prefix + "EchoedPointMatches", "LessEqual_FloatFloat", (distance, "ReturnValue"),
                             "0.01", x + 230, y + 370)
     entry.connect("then", check, "execute")
-    reach = _project(prefix + "ProjectPoint", point, "2000, 2000, 2000", x + 240, y + 550)
+    # An objective can be anchored far above its landing point. Keep the XY
+    # search narrow and pass the waypoint's actual navmesh point to the AI.
+    extent = "2000, 2000, 40000" if waypoint else "150, 150, 175"
+    reach = _project(prefix + "ProjectPoint", point, extent, x + 240, y + 550)
     reachable = _branch(prefix + "Reachable", x + 480, y + 160)
     reach.connect("ReturnValue", reachable, "Condition")
     check.connect("then", reachable, "execute")
-    return reachable, [distance, equal, check, reach, reachable]
+    destination = (reach, "ProjectedLocation")
+    nodes = [distance, equal, check, reach, reachable]
+    if waypoint:
+        return reachable, destination, nodes
+    drift = _distance(prefix + "NavOffset", point, destination, x + 750, y + 580)
+    close, nearby = _compare(prefix + "NavClose", "LessEqual_FloatFloat",
+                             (drift, "ReturnValue"), "175.0", x + 980, y + 370)
+    reachable.connect("then", nearby, "execute")
+    return nearby, destination, [*nodes, drift, close, nearby]

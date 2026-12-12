@@ -5,7 +5,7 @@ from stage1_blueprint import MATH, SYSTEM, Pin, _branch, _call, _writer
 from stage1_dispatch_blueprint import DEADLINE, PENDING, _binary, _get_json, _link, _real_time, _state
 from stage1_mailbox_blueprint import SESSION, UTTERANCE, _concat, _variable
 from stage1_release_blueprint import _is_nonempty, _json_object
-from stage1_roster_blueprint import JSON, JSON_LIBRARY, _object
+from stage1_roster_blueprint import JSON, JSON_LIBRARY, _foreach, _object
 
 
 REPLY_WINDOW_SECONDS = "6.0"
@@ -35,7 +35,7 @@ class OrderTiming:
                                 (self.response["C3Resolution"], "ReturnValue"), 4900, 8200)
         self.nodes = [self.reason]
 
-    def _record(self, tag, phase, session, utterance, order="", route="", reason="", ids=None):
+    def _record(self, tag, phase, session, utterance, order="", route="", reason="", ids=None, recipient=None):
         prefix = "C3Timing" + tag
         x, y = 16800, 4000 + len(self.nodes) * 48
         now = _real_time(prefix + "Now", x, y + 150)
@@ -49,6 +49,8 @@ class OrderTiming:
         ]
         if ids is not None:
             fields.append(("requestedRecipients", "JsonArray", ids))
+        if recipient is not None:
+            fields.append(("recipient", "Integer", recipient))
         row, parts = _json_object(prefix, fields, x + 490, y + 165)
         encode = _call(prefix + "Encode", JSON_LIBRARY, "Object_Pure_ToJsonString", x + 1100, y,
                        [_object("JsonObject", JSON + "Object"), Pin("PrettyPrint", "bool", default="false", auto_default="true"),
@@ -106,18 +108,58 @@ class OrderTiming:
         ids = (self.orders["C3ResponseRecipients"], "ReturnValue")
         for name, route in routes.items():
             phase = "hudApplied" if route == "closeSelector" else "nativePosted"
+            if route in ("firePermission", "ecm", "waypointDefenseFirePermission"):
+                post = self.orders[name]
+                loop = _foreach("C3PostedModes" + name[6:], None, post.x + 350, post.y, category="int")
+                self.orders["C3ModeRecipients"].connect("Variable", loop, "Array")
+                actual = self._record(name[2:], phase, self.session, self.utterance, order=kind, route=route,
+                                      ids=ids, recipient=(loop, "Array Element"))
+                if next(p for p in post.pins if p.name == "then").links:
+                    raise ValueError("Expected a terminal mode post: " + name)
+                post.connect("then", loop, "Exec")
+                _link(loop, actual, "LoopBody")
+                self.nodes.append(loop)
+                continue
             writer = self._record(name[2:], phase, self.session, self.utterance, order=kind, route=route, ids=ids)
             _after(self.orders[name], "then", writer)
+
+        hold_recipient = (self.orders["C3HoldPositionRecipients"], "Array Element")
+        posted = self._record("HoldPositionPosted", "nativePosted", self.session, self.utterance,
+                              order=kind, route="holdPosition", recipient=hold_recipient)
+        _after(self.orders["C3PostGoToLocationOrderHoldPosition"], "then", posted)
+        for index, reason in enumerate(("recipientChangedOrUnavailable", "holdPositionUnreachable")):
+            rejected = self._record("HoldPositionRejected" + str(index), "gameRejected", self.session, self.utterance,
+                                    order=kind, route="holdPosition", reason=reason, recipient=hold_recipient)
+            _link(self.orders["C3HoldPositionAvailable" + str(index)], rejected, "else")
 
         # These are terminal guards. Other branches retain their existing execution paths.
         rejects = {
             "C3RecipientsConfirmed": "recipientChangedOrUnavailable",
             "C3TargetWasCaptured": "targetNotInReleaseSnapshot",
+            "C3BeforeAttackCheck0": "targetLost",
+            "C3BeforeAttackCheck1": "targetDestroyed",
+            "C3BeforeAttackCheck2": "targetNoLongerHostile",
+            "C3FinishTargetCheck0": "cameraUnavailable",
             "C3FinishTargetCheck1": "targetNoLongerVisible",
             "C3MoveCoordinates0": "missingMoveCoordinates",
             "C3PointedMove0": "pointNotInReleaseSnapshot",
             "C3PointedMoveEchoedPointMatchesGate": "pointedLocationMismatch",
             "C3PointedMoveReachable": "pointedLocationUnreachable",
+            "C3PointedMoveNavCloseGate": "pointedLocationTooFarFromGround",
+            "C3BoundWaypointIndicator": "waypointIndicatorMissing",
+            "C3BoundWaypointActor": "waypointActorMissing",
+            "C3BoundWaypointObjective": "waypointObjectiveMissing",
+            "C3BoundWaypointPoint": "waypointLocationMissing",
+            "C3RecheckWaypointObjective": "waypointObjectiveUnavailable",
+            "C3RecheckWaypointIndicator": "waypointIndicatorUnavailable",
+            "C3LiveWaypointObjectiveIsActive": "waypointInactive",
+            "C3WaypointStillListed": "waypointRemoved",
+            "C3LiveWaypointHasHudMarker": "waypointHudUnavailable",
+            "C3WaypointValidActor": "waypointActorUnavailable",
+            "C3WaypointSameActor": "waypointActorChanged",
+            "C3WaypointNamed": "waypointLabelMissing",
+            "C3WaypointSameLabel": "waypointLabelChanged",
+            "C3WaypointMoveEchoedPointMatchesGate": "waypointLocationMismatch",
             "C3WaypointPointUnchangedGate": "waypointMoved",
             "C3WaypointMoveReachable": "waypointUnreachable",
             "C3OnlyPostModeChanges": "noEligibleModeChange",
@@ -126,7 +168,8 @@ class OrderTiming:
         }
         for name, why in rejects.items():
             node = self.orders[name]
-            if next(pin for pin in node.pins if pin.name == "else").links:
+            terminal = "CastFailed" if name.startswith("C3RecheckWaypoint") else "else"
+            if next(pin for pin in node.pins if pin.name == terminal).links:
                 raise ValueError("Timing rejection must be terminal: " + name)
             writer = self._record(name[2:], "gameRejected", self.session, self.utterance, order=kind, reason=why, ids=ids)
-            _link(node, writer, "else")
+            _link(node, writer, terminal)

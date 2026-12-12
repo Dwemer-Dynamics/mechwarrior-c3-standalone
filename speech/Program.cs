@@ -60,7 +60,8 @@ internal static class Program
                 return 0;
             }
 
-            using var speech = new OfflineSpeech(args[1], cpuOnly, vulkanModel);
+            using var speech = new OfflineSpeech(args[1], cpuOnly, vulkanModel,
+                managedSession ? Console.Error.WriteLine : null);
             if (args[0] is "--listen" or "--listen-replay")
             {
                 Console.Error.WriteLine($"Local speech model {Path.GetFileName(speech.ModelPath)} ({speech.Backend}).");
@@ -70,7 +71,8 @@ internal static class Program
                     var replay = OfflineSpeech.ReadReplay(args[3]);
                     beginCapture = () => new ReplayCapture(replay);
                 }
-                await Mailbox.ListenAsync(args[2], speech, beginCapture, traceTiming, traceIntent, interrupted.Token);
+                await Mailbox.ListenAsync(args[2], speech.WarmUpAsync, speech.TranscribeAsync, beginCapture,
+                    traceTiming, traceIntent, interrupted.Token);
                 return 0;
             }
 
@@ -137,7 +139,7 @@ internal sealed class ReplayCapture(byte[] pcm) : IUtteranceCapture
 {
     private readonly long _start = Stopwatch.GetTimestamp();
 
-    public bool Expired => Stopwatch.GetElapsedTime(_start) >= TimeSpan.FromSeconds(OfflineSpeech.MaxSeconds);
+    public bool Expired => Stopwatch.GetElapsedTime(_start) > MicrophoneCapture.ReleaseDeadline;
 
     public Task<byte[]> FinishAsync(CancellationToken cancellation) =>
         cancellation.IsCancellationRequested ? Task.FromCanceled<byte[]>(cancellation) : Task.FromResult(pcm);
@@ -181,14 +183,15 @@ internal static class Mailbox
 {
     private const int MaxRequestBytes = 128 * 1024;
     private sealed record Envelope(SpeechRequest Request, string Payload);
-    private sealed record CommittedCapture(Envelope Commit, byte[] Pcm, long Observed, long Captured);
+    private sealed record CommittedCapture(Envelope Commit, byte[] Pcm, long Observed, long Captured, Reason Failure);
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         Converters = { new MailboxGuidConverter(), new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
 
-    public static async Task ListenAsync(string directory, OfflineSpeech speech,
+    public static async Task ListenAsync(string directory, Func<CancellationToken, Task> warmUp,
+        Func<byte[], CancellationToken, Task<SpeechRecognition>> transcribe,
         Func<IUtteranceCapture> beginCapture, bool traceTiming, bool traceIntent,
         CancellationToken cancellation)
     {
@@ -201,13 +204,23 @@ internal static class Mailbox
         var stagingPath = Path.Combine(directory, $"response-{Guid.NewGuid():N}.tmp");
         IUtteranceCapture? capture = null;
         (int, Guid, Guid)? active = null;
-        await speech.WarmUpAsync(cancellation);
+        var failure = Reason.None;
+        var prior = Read(requestPath);
+        await warmUp(cancellation);
         cancellation.ThrowIfCancellationRequested();
         PrimeRequestPipeline();
 
         // A helper restart must not act on a request left behind by a previous process.
         Envelope? envelope = Read(requestPath);
         var seen = envelope?.Request.Key;
+        var completed = prior?.Request is { Phase: Phase.Commit or Phase.Cancel } ? prior.Request.Key : default;
+        // Never start recording half-way through a press. A release during startup gets
+        // a matching negative reply rather than a decode of the tail of the sentence.
+        if (envelope?.Request is { Phase: Phase.Begin } warming)
+        {
+            active = warming.Key;
+            failure = Reason.HelperNotReady;
+        }
         var lastValidRead = Stopwatch.GetTimestamp();
         var changes = Channel.CreateBounded<bool>(1);
         using var watcher = WatchRequest(directory, changes.Writer);
@@ -220,9 +233,9 @@ internal static class Mailbox
             SingleWriter = true,
             FullMode = BoundedChannelFullMode.DropOldest
         });
-        var replies = PublishRepliesAsync(commits.Reader, speech, requestPath, responsePath, stagingPath,
+        var replies = PublishRepliesAsync(commits.Reader, transcribe, requestPath, responsePath, stagingPath,
             traceTiming, traceIntent, replyStop.Token);
-        Console.Error.WriteLine("Local speech helper ready.");
+        Console.Error.WriteLine(VoiceStartup.Ready);
 
         try
         {
@@ -246,47 +259,68 @@ internal static class Mailbox
                 // Victory writes the request in place. A poll can catch the file mid-write.
                 var requestLost = request is null && Stopwatch.GetElapsedTime(lastValidRead).TotalMilliseconds > 50;
                 var superseded = request is not null && (request.Key != active || request.Phase == Phase.Cancel);
-                if (capture is not null && (requestLost || superseded || capture.Expired))
+                if (requestLost || superseded)
                 {
-                    DiscardCapture(capture);
+                    if (capture is not null)
+                        DiscardCapture(capture);
                     capture = null;
                     active = null;
+                    failure = Reason.None;
+                    if (request?.Phase == Phase.Cancel)
+                        completed = request.Key;
+                }
+                if (capture is not null && (capture.Expired || capture.Interrupted))
+                {
+                    failure = capture.Expired ? Reason.CaptureExpired : Reason.CaptureInterrupted;
+                    DiscardCapture(capture);
+                    capture = null;
+                    Console.Error.WriteLine($"Voice capture stopped: {failure}.");
                 }
 
-                if (request is { Phase: Phase.Begin } && request.Key != seen)
+                if (request is { Phase: Phase.Begin } && request.Key != seen && request.Key != completed)
                 {
                     seen = request.Key;
+                    active = request.Key;
                     try
                     {
                         capture = beginCapture();
-                        active = request.Key;
+                        Console.Error.WriteLine("Local speech helper listening.");
                     }
                     catch (Exception error) when (IsCaptureFailure(error))
                     {
+                        failure = Reason.MicrophoneUnavailable;
                         Console.Error.WriteLine($"Microphone unavailable for {request.Utterance:D}: {error.Message}");
                     }
                 }
-                else if (envelope is { Request: { Phase: Phase.Commit } commit } && commit.Key == active && capture is not null)
+                else if (envelope is { Request: { Phase: Phase.Commit } commit } && commit.Key != completed)
                 {
                     var commitObserved = traceTiming ? Stopwatch.GetTimestamp() : 0;
-                    byte[] pcm;
+                    byte[] pcm = [];
+                    completed = commit.Key;
+                    var outcome = commit.Key == active ? failure : Reason.HelperNotReady;
                     var committedCapture = capture;
                     capture = null;
                     active = null;
+                    failure = Reason.None;
                     try
                     {
-                        using (committedCapture)
-                            pcm = await committedCapture.FinishAsync(cancellation);
+                        if (committedCapture is not null && outcome == Reason.None)
+                            using (committedCapture)
+                                pcm = await committedCapture.FinishAsync(cancellation);
+                    }
+                    catch (CaptureTooLongException)
+                    {
+                        outcome = Reason.CaptureExpired;
                     }
                     catch (Exception error) when (IsCaptureFailure(error))
                     {
                         Console.Error.WriteLine($"Discarded interrupted recording {commit.Utterance:D}: {error.Message}");
-                        continue;
+                        outcome = Reason.CaptureInterrupted;
                     }
 
                     var captureFinished = traceTiming ? Stopwatch.GetTimestamp() : 0;
                     // Keep polling for new presses while the single worker owns the decoder and response file.
-                    commits.Writer.TryWrite(new(envelope, pcm, commitObserved, captureFinished));
+                    commits.Writer.TryWrite(new(envelope, pcm, commitObserved, captureFinished, outcome));
                 }
             }
         }
@@ -348,26 +382,38 @@ internal static class Mailbox
         }
     }
 
-    private static async Task PublishRepliesAsync(ChannelReader<CommittedCapture> commits, OfflineSpeech speech,
+    private static async Task PublishRepliesAsync(ChannelReader<CommittedCapture> commits,
+        Func<byte[], CancellationToken, Task<SpeechRecognition>> transcribe,
         string requestPath, string responsePath, string stagingPath, bool traceTiming, bool traceIntent,
         CancellationToken cancellation)
     {
-        var lastAttacks = new Dictionary<ActorRef, ActorRef>();
-        var attackSession = Guid.Empty;
+        var roster = new MissionRoster();
         await foreach (var item in commits.ReadAllAsync(cancellation))
         {
             if (!await CommitIsCurrentAsync(requestPath, item.Commit, cancellation))
                 continue;
 
-            var decodeStarted = traceTiming ? Stopwatch.GetTimestamp() : 0;
-            var recognition = await speech.TranscribeAsync(item.Pcm, cancellation);
+            var decodeStarted = Stopwatch.GetTimestamp();
+            var recognition = item.Failure == Reason.None
+                ? await transcribe(item.Pcm, cancellation)
+                : new SpeechRecognition("", JsonNamingPolicy.CamelCase.ConvertName(item.Failure.ToString()), 0);
             var transcript = recognition.Text;
-            var decodeFinished = traceTiming ? Stopwatch.GetTimestamp() : 0;
+            var decodeFinished = Stopwatch.GetTimestamp();
             var request = item.Commit.Request;
             var command = ParseTranscript(transcript);
-            var plan = request.Version == 2
-                ? ResolveTranscript(transcript, command, request.Snapshot, attackSession == request.Session ? lastAttacks : null)
-                : null;
+            var snapshot = roster.Observe(request);
+            var failed = item.Failure != Reason.None ? item.Failure : recognition.AudioState switch
+            {
+                "tooShort" => Reason.TooShort,
+                "tooQuiet" => Reason.TooQuiet,
+                "noSpeechDecoded" => Reason.NoSpeechDecoded,
+                "decodeFailed" => Reason.DecodeFailed,
+                "invalidPcm" => Reason.CaptureInterrupted,
+                _ => Reason.None
+            };
+            TranscriptResolution? plan = request.Version != 2 ? null :
+                failed != Reason.None ? new(Resolution.Reject(failed), new(IntentStatus.Unresolved)) :
+                ResolveTranscript(transcript, command, snapshot);
             var response = EncodeReply(request, command, plan?.Resolution);
             var resolutionEncoded = traceTiming ? Stopwatch.GetTimestamp() : 0;
             if (!await CommitIsCurrentAsync(requestPath, item.Commit, cancellation))
@@ -407,18 +453,32 @@ internal static class Mailbox
             }
             if (plan is not null)
             {
-                if (attackSession != request.Session)
-                {
-                    lastAttacks.Clear();
-                    attackSession = request.Session;
-                }
-                TrackAttack(plan.Resolution.Plan, lastAttacks);
                 var mailbox = Path.GetDirectoryName(responsePath)!;
                 if (plan.Resolution.Plan?.OrderClass == OrderClass.GoToLocationOrder)
                     RotateTrace(mailbox, "move-jobs");
                 RotateTrace(mailbox, "order-timing");
+                Console.Error.WriteLine(JsonSerializer.Serialize(new
+                {
+                    activity = "speech_order", request.Session, request.Utterance, recognition.AudioState,
+                    decodeMs = Math.Round(Stopwatch.GetElapsedTime(decodeStarted, decodeFinished).TotalMilliseconds, 1),
+                    plan.Source, plan.Resolution.Reason,
+                    order = plan.Resolution.Plan?.OrderClass,
+                    recipients = plan.Resolution.Plan?.OrderInfo.OrderRecipients,
+                }, Json));
                 if (traceIntent)
-                    TraceIntent(transcript, plan, request.Snapshot, request.Utterance);
+                {
+                    RotateTrace(mailbox, "speech-intent");
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(mailbox, "speech-intent.jsonl"),
+                            FormatIntentTrace(transcript, plan, request.Snapshot, request.Utterance, request.Session)
+                            + Environment.NewLine);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Could not write the optional transcript trace: {error.Message}");
+                    }
+                }
             }
         }
     }
@@ -506,16 +566,25 @@ internal static class Mailbox
     internal static SpokenCommand? ParseTranscript(string transcript) =>
         CommandLanguage.TryParse(transcript, out var parsed, isSpeech: true) ? parsed : null;
 
-    private static void TrackAttack(OrderPlan? plan, Dictionary<ActorRef, ActorRef> lastAttacks)
+    internal sealed class MissionRoster
     {
-        if (plan is null)
-            return;
-        if (plan.OrderClass == OrderClass.AttackOrder && plan.OrderInfo.OrderContext.TargetActor is { } target)
-            foreach (var binding in plan.Bindings)
-                lastAttacks[binding.Pawn] = target;
-        if (plan.OrderClass is OrderClass.FollowOrder or OrderClass.GoToLocationOrder)
-            foreach (var binding in plan.Bindings)
-                lastAttacks.Remove(binding.Pawn);
+        private Guid _session;
+        private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+
+        internal BattleSnapshot? Observe(SpeechRequest request)
+        {
+            if (request.Session != _session)
+            {
+                _names.Clear();
+                _session = request.Session;
+            }
+            if (request.Snapshot is not { } state || !IsValidSnapshot(state))
+                return request.Snapshot;
+            foreach (var pilot in state.Lance)
+                if (_names.Count < 64 && !string.IsNullOrWhiteSpace(pilot.Callsign))
+                    _names.Add(pilot.Callsign);
+            return state with { ReservedCallsigns = [.. _names] };
+        }
     }
 
     internal static TranscriptResolution ResolveTranscript(string transcript, SpokenCommand? command, BattleSnapshot? snapshot,
@@ -525,6 +594,11 @@ internal static class Mailbox
             return new(Resolution.Reject(command is null ? Reason.UnsupportedCommand : Reason.InvalidBattleSnapshot),
                 new(IntentStatus.InvalidSnapshot));
 
+        // Only the bridge observes a native post. Proposals, refusals and timeouts
+        // never advance or erase the previous per-pawn target.
+        lastAttacks ??= snapshot.Lance.Where(m => m.LastPostedTarget.HasValue)
+            .GroupBy(m => m.Pawn).Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().LastPostedTarget!.Value);
         var exact = command is { } spoken
             ? CommandResolver.Resolve(spoken, snapshot, isSpeech: true, lastAttacks)
             : Resolution.Reject(Reason.UnsupportedCommand);
@@ -539,19 +613,52 @@ internal static class Mailbox
         if (command is null)
             return new(alternative ?? exact, intent);
 
-        // A loose exact slot can consume the words of a fuller request. A resolved intent
-        // can recover that phrasing, while an actual ambiguity or unavailable context still rejects.
-        var clarifiedEscort = exact.Reason == Reason.TargetUnavailable &&
-            command is { OrderClass: OrderClass.EscortOrder } &&
-            alternative?.Plan is { OrderClass: OrderClass.EscortOrder };
-        if (alternative?.Plan is not null &&
-            (clarifiedEscort || exact.Reason is Reason.UnsupportedCommand or Reason.UnknownCallsign or Reason.NoVisibleHostile))
-            return new(alternative, intent);
+        if (alternative?.Plan is not null && intent.Candidate is { } proposed)
+        {
+            var original = command.Value;
+            var sameAddress = original.Recipient == proposed.Recipient;
+            // An unpunctuated trailing slot can narrow an otherwise unaddressed
+            // order. A different leading recipient must never be replaced.
+            var trailingSlot = original.Recipient == "lance" &&
+                CommandResolver.AlphaSlot(proposed.Recipient, true) is not null;
+            if (exact.Reason is Reason.UnsupportedCommand or Reason.UnknownCallsign)
+                return new(alternative, intent);
+            var bareAttack = sameAddress && original.Chassis is "please" or "now" or "right now" &&
+                proposed is { OrderClass: OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.WeaponsFree };
+            if (exact.Reason == Reason.NoVisibleHostile && (proposed.OrderClass == OrderClass.AttackOrder || bareAttack) &&
+                (sameAddress || trailingSlot) && !snapshot.Contacts.Any(c =>
+                    string.Equals(c.Chassis, original.Chassis, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.DisplayName, original.Chassis, StringComparison.OrdinalIgnoreCase)))
+                return new(alternative, intent);
+
+            // Open-ended names can swallow a courtesy/radio ending, or the final
+            // slot. Try the shorter interpretation only if the literal is absent,
+            // including unavailable pilots and inactive mission labels.
+            var literal = original.Waypoint ?? original.EscortTarget;
+            if (literal is not null && (sameAddress || trailingSlot) &&
+                !snapshot.Waypoints.Any(w => w.Name.Equals(literal, StringComparison.OrdinalIgnoreCase)) &&
+                !CommandResolver.IsReservedCallsign(snapshot, literal, true) &&
+                CommandResolver.MatchingCallsigns(snapshot, literal, true).Length == 0)
+            {
+                if (exact.Reason == Reason.UnknownWaypoint && alternative.Plan.Waypoint is not null &&
+                    original.OrderClass == proposed.OrderClass && original.RequestedFireMode == proposed.RequestedFireMode)
+                    return new(alternative, intent);
+                if (exact.Reason == Reason.TargetUnavailable && sameAddress && original.OrderClass == OrderClass.EscortOrder &&
+                    (proposed.OrderClass == OrderClass.EscortOrder ||
+                     proposed.UnmarkedDefense && alternative.Plan.Waypoint is not null &&
+                     proposed.RequestedFireMode == FireMode.WeaponsFree))
+                    return new(alternative, intent);
+            }
+        }
         return new(exact, intent);
     }
 
     internal static void TraceIntent(string transcript, TranscriptResolution plan, BattleSnapshot? snapshot,
-        Guid? utterance = null)
+        Guid? utterance = null) =>
+        Console.Error.WriteLine(FormatIntentTrace(transcript, plan, snapshot, utterance, null));
+
+    private static string FormatIntentTrace(string transcript, TranscriptResolution plan, BattleSnapshot? snapshot,
+        Guid? utterance, Guid? session)
     {
         var attackContext = snapshot is not null &&
             plan.Resolution.Reason is Reason.NoVisibleHostile or Reason.AmbiguousTarget
@@ -567,9 +674,9 @@ internal static class Mailbox
                 }).ToArray()
             }
             : null;
-        Console.Error.WriteLine(JsonSerializer.Serialize(new
+        return JsonSerializer.Serialize(new
         {
-            activity = "intent_observation", utterance, transcript, actualSource = plan.Source,
+            activity = "intent_observation", session, utterance, transcript, actualSource = plan.Source,
             actualReason = plan.Resolution.Reason,
             actualOrder = plan.Resolution.Plan?.OrderClass,
             recipients = plan.Resolution.Plan?.OrderInfo.OrderRecipients,
@@ -580,16 +687,18 @@ internal static class Mailbox
             plan.Intent, attackContext,
             attackTarget = plan.Resolution.Plan is { OrderClass: OrderClass.AttackOrder } order
                 ? order.OrderInfo.OrderContext.TargetActor : null
-        }, Json));
+        }, Json);
     }
 
     private static bool IsValidSnapshot(BattleSnapshot snapshot) =>
         HasIdentity(snapshot.Instigator) && HasIdentity(snapshot.IssuerPawn) && snapshot.Reticle is not null &&
         (snapshot.SelectedFriendly is not { } selectedFriendly || HasIdentity(selectedFriendly)) &&
+        snapshot.ReservedCallsigns is not { Length: > 64 } && snapshot.ReservedCallsigns?.Any(string.IsNullOrWhiteSpace) != true &&
         !(snapshot.Contacts.IsDefault || snapshot.Lance.IsDefault || snapshot.Lance.Length > 8 ||
             snapshot.Waypoints.IsDefault ||
             snapshot.Contacts.Any(contact => contact is null || !HasIdentity(contact.Actor) || contact.Chassis is null) ||
-            snapshot.Lance.Any(member => member is null || !HasIdentity(member.Pawn) || member.Callsign is null) ||
+            snapshot.Lance.Any(member => member is null || !HasIdentity(member.Pawn) || member.Callsign is null ||
+                member.LastPostedTarget is { } previous && !HasIdentity(previous)) ||
             snapshot.Waypoints.Any(waypoint => waypoint is null || !HasIdentity(waypoint.Marker) || waypoint.Name is null));
 
     private static bool HasIdentity(ActorRef actor) => actor.Generation > 0 && !string.IsNullOrWhiteSpace(actor.Id);

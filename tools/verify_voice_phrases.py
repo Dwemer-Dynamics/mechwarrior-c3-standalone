@@ -14,11 +14,94 @@ MOVE = "goToLocationOrder"
 ATTACK = "attackOrder"
 FIRE = "toggleHoldFireWeaponsFreeOrder"
 ESCORT = "escortOrder"
+STOP = "holdPositionOrder"
+ECM = "toggleECMMode"
+CLOSE = "closeLanceSelector"
+SLOTS = [2, 3, 4]
 STOCK_WAYPOINTS = ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot")
 NUMBERED_WAYPOINTS = (*STOCK_WAYPOINTS, "Golf", "Hotel")
 
 
 def cases():
+    for phrase, ids in (("Attack that, Alpha Two", [2]), ("Attack that!", [2, 3, 4])):
+        yield phrase, "radio_aim", ATTACK, ids, "atlas-east", None
+    for phrase, ids in (("Go weapons hot, Alpha for", [4]), ("Attack, Alfa tree", [3]),
+                        ("Fire at your discretion", [2, 3, 4])):
+        yield phrase, "radio_slots", FIRE, ids, None, "weaponsFree"
+    for phrase in ("Don't shoot", "Do not open fire.", "Alpha Two, don’t fire!", "Check your fire, Alpha Two"):
+        yield phrase, "radio_slots", FIRE, [2] if "Alpha" in phrase else [2, 3, 4], None, "holdFire"
+    for phrase in ("Maintain your position", "Stay where you are", "Halt", "Hold your ground"):
+        yield phrase, "baseline", "holdPositionOrder", ALL, None, None
+    for phrase in ("Everybody, form back up", "The whole lance, trail my mech", "Rally back to me"):
+        yield phrase, "baseline", FOLLOW, ALL, None, None
+    for phrase in ("Follow me, Alpha Three", "Can you trail my mech, Alpha Three?",
+                   "Alpha tree, uh, follow me", "Alfa tree, could you regroup?"):
+        yield phrase, "radio_slots", FOLLOW, [3], None, None
+    yield "Guard, Alpha Two", "radio_selected_friendly", None, None, None, None
+    for phrase, ids in (("Alpha Two, protect", [2]), ("Escort", [2, 3, 4])):
+        yield phrase, "radio_selected_friendly", ESCORT, ids, "selected-ally", None
+    for phrase, waypoint in (("Roll to nav Charley", "charlie"), ("Swing to waypoint Alfa", "alpha"),
+                             ("Head toward Fox Trot", "foxtrot"), ("Go to waypoint Charlie please", "charlie"),
+                             ("Go to waypoint Charlie, Alpha Two", "charlie")):
+        yield phrase, "radio_slots", MOVE, [2] if "Two" in phrase else [2,3,4], None, waypoint
+    yield "Defend waypoint Charley please", "radio_slots", MOVE, [2,3,4], None, "charlie"
+    yield "Go to waypoint Charley", "literal_charley", MOVE, [2,3,4], None, "literal-charley"
+    yield "Go to waypoint Charley", "inactive_charley", None, None, None, None
+    yield "Viper, guard Charley", "charlie_collision", None, None, None, None
+    yield "Alpha Two, prioritize that hostile Hunch Back", "radio_aim", ATTACK, [2], "hunchback", None
+    yield "Go ahead and fire into the hostile building in my sights", "aim_building", ATTACK, ALL, "turret", None
+    yield "Alpha Three, change your ECM mode", "radio_slots", "toggleECMMode", [3], None, None
+    for phrase in ("Javlyn 2, form on me", "Javlin two, follow me", "Javelin-two, follow me"):
+        yield phrase, "baseline", FOLLOW, [42], None, None
+    yield "Everyone, hit that adless", "baseline", ATTACK, ALL, "atlas-east", None
+    yield "Attack that Adless", "literal_adless", ATTACK, ALL, "adless", None
+    yield "Attack that Atlas", "only_adless", None, None, None, None
+    yield "Attack that Adless", "unavailable_literal_adless", None, None, None, None
+    for phrase in ("Javlyn to, form on me", "Javlin too form on me", "Viper, escort Javlyn to"):
+        yield phrase, "number_conflict", None, None, None, None
+    yield "Javlyn two, form on me", "number_conflict", FOLLOW, [42], None, None
+    yield "Attack Cross Hair", "chassis_collision", ATTACK, ALL, "cross-spaced", None
+    yield "Attack Crosshair", "chassis_collision", ATTACK, ALL, "cross-joined", None
+    yield "Attack Cross-Hair", "chassis_collision", None, None, None, None
+    for phrase in ("O Neil, follow me", "Follow me, O’Neil", "Oneil, follow me",
+                   "Muller, follow me", "Keler, follow me"):
+        slot = 2 if "neil" in phrase.lower() else 3 if "muller" in phrase.lower() else 4
+        yield phrase, "name_variants", FOLLOW, [slot], None, None
+    yield "Alpha Two, escort Muller", "name_variants", ESCORT, [2], "javelin-mech", None
+    yield "O Neil, follow me", "name_collision", None, None, None, None
+    yield "Alpha Four, escort O Neil", "lost_name_collision", None, None, None, None
+    for phrase, scene in (
+        ("Don't hold fire", "radio_slots"), ("Do not shoot that Atlas", "radio_slots"),
+        ("I said, don't fire", "radio_slots"), ("Don't shoot?", "radio_slots"),
+        ("Don't shoot then follow me", "radio_slots"), ("Alpha One, don't shoot", "radio_slots"),
+        ("Don't follow me, Alpha Three", "radio_slots"), ("Hold fire, stranger", "radio_slots"),
+        ("Viper, follow me, Rook", "baseline"), ("Follow me, AI Pilot", "radio_slots"),
+        ("Oh fire!", "baseline"), ("Piper, following", "baseline"),
+        ("Go to waypoint Charley or Bravo", "radio_slots"), ("Guard", "baseline"),
+        ("Alpha won, follow me", "radio_slots"), ("Alpha five, hold fire", "radio_slots"),
+        ("Miller, follow me", "name_variants"), ("Go ahead and prioritize that friendly Hunchback", "baseline"),
+        ("Javlyn 3, follow me", "baseline"), ("Javlyn, follow me", "baseline"),
+        ("Go ahead and fire into the building then follow me", "aim_building"),
+        ("Everyone, hit that adless", "adless_unseen")
+    ):
+        yield phrase, scene, None, None, None, None
+    for phrase in ("Form on me, guys.", "Okay, form on me.", "Form on me. Form on me.",
+                   "Form. On me.", "Form on me form on me.", "Regroup"):
+        yield phrase, "tester_callsigns", FOLLOW, [2, 3, 4], None, None
+    for spoken, slot in (("Bush", 2), ("Wolf", 3), ("McMahon", 4)):
+        yield f"Okay, {spoken}, follow me, guys.", "tester_callsigns", FOLLOW, [slot], None, None
+    yield "McMahon, protect Wolf", "tester_callsigns", ESCORT, [4], "javelin-mech", None
+    yield "Alpha Two, stop", "tester_callsigns", "holdPositionOrder", [2], None, None
+    yield "Hold position", "tester_callsigns", "holdPositionOrder", [2, 3, 4], None, None
+    yield "Stop shooting", "tester_callsigns", FIRE, [2, 3, 4], None, "holdFire"
+    yield "Bush, follow me", "tester_callsign_exact", FOLLOW, [3], None, None
+    for phrase, scene in (
+        ("Bush, follow me", "tester_callsign_ambiguous"), ("McMann, follow me", "tester_callsigns"),
+        ("Okay, don't stop", "baseline"), ("Form on me. Hold fire.", "baseline"),
+        ("Attack. My target.", "baseline"),
+    ):
+        yield phrase, scene, None, None, None, None
+
     yield "Alpha Two, follow me", "radio_slots", FOLLOW, [2], None, None
     yield "Alpha 3 follow me", "radio_slots", FOLLOW, [3], None, None
     yield "Alfa-four. Come on back to me", "radio_slots", FOLLOW, [4], None, None
@@ -221,6 +304,275 @@ def cases():
     ):
         yield order, scene, None, None, None, None
 
+    yield from release_cases()
+
+
+def release_cases():
+    """Repeat the 0.1.6 review and transfer cases on production release snapshots."""
+    orders = {
+        "follow me": (FOLLOW, None, None), "come on back to me": (FOLLOW, None, None),
+        "hold position": (STOP, None, None), "hold fire": (FIRE, None, "holdFire"),
+        "don't fire": (FIRE, None, "holdFire"), "weapons free": (FIRE, None, "weaponsFree"),
+        "attack": (FIRE, None, "weaponsFree"), "attack that": (ATTACK, "atlas-east", None),
+        "attack my target": (ATTACK, "hunchback", None), "attack that atlas": (ATTACK, "atlas-east", None),
+        "go to this location": (MOVE, None, None), "proceed to nav Charlie": (MOVE, None, "charlie"),
+        "defend Charlie": (MOVE, None, "charlie"), "defend waypoint Charlie": (MOVE, None, "charlie"),
+        "guard my target": (ESCORT, "ally", None), "protect": (ESCORT, "ally", None),
+        "toggle ECM": (ECM, None, None),
+    }
+    for body, (action, target, detail) in orders.items():
+        scene = "release_ground" if body == "go to this location" else "release"
+        forms = [f"Alpha Two, {body}", f"Alpha Two {body}", f"Alpha Two. {body}", f"Alpha2, {body}",
+                 f"Alpha Two, {body} please", f"Alpha Two, {body} now"]
+        if body != "protect":
+            forms.append(f"{body}, Alpha Two")
+        if body != "don't fire":
+            forms.extend([f"Alpha Two, could you {body}?", f"Alpha Two, {body}. Alpha Two, {body}."])
+        if body in ("follow me", "hold fire", "hold position", "weapons free", "proceed to nav Charlie",
+                    "go to this location"):
+            forms.append(f"{body} Alpha Two")
+        for phrase in forms:
+            yield phrase, scene, action, [2], target, detail
+
+    for verb in ("defend", "guard", "protect", "cover"):
+        for ending in ("", " please", ", please", " now", " over", ", over"):
+            phrase = f"{verb} Charlie{ending}"
+            yield phrase, "release", MOVE, SLOTS, None, "charlie"
+            yield phrase, "release_collision", None, None, None, None
+
+    for phrase in ("Close orders", "Close lance order", "Close lance orders", "Cancel orders",
+                   "Cancel lance orders", "Close lands orders"):
+        yield phrase, "release", CLOSE, [], None, None
+    for phrase in ("Attack", "Attack that", "Attack my target"):
+        action, target, detail = orders[phrase.lower()]
+        yield phrase, "release", action, SLOTS, target, detail
+    yield "Form. On me.", "release", FOLLOW, SLOTS, None, None
+    yield "Go to Alpha", "release", MOVE, SLOTS, None, "alpha"
+    yield "Defend Bravo over", "release", MOVE, SLOTS, None, "bravo"
+    for phrase in ("Alpha Two, escort Alpha Four", "Alpha Two, escort Alpha4"):
+        yield phrase, "release", ESCORT, [2], "rook-mech", None
+    for phrase in ("Alpha Two, please protect my target", "Alpha Two, guard"):
+        yield phrase, "release", ESCORT, [2], "ally", None
+    for slot, name in enumerate(("Bush", "Wolf", "McMahon"), 2):
+        yield f"{name}, follow me", "release_tester", FOLLOW, [slot], None, None
+    yield "Alpha Two, hold fire", "release_ai", FIRE, [2], None, "holdFire"
+    yield "Escort Charlie", "release_collision", ESCORT, [2, 3], "rook-mech", None
+    yield "Defend waypoint Charlie", "release_collision", MOVE, SLOTS, None, "charlie"
+    yield "Proceed to nav 7", "number_shadow", MOVE, SLOTS, None, "seven-numeric"
+    for phrase in ("Alpha Two, follow me", "Alpha2, follow me"):
+        yield phrase, "slot_clash", FOLLOW, [2], None, None
+    yield "Attack that mech", "near_mech", ATTACK, SLOTS, "hunchback", None
+    for scene, phrases in {
+        "release_ai": ("AI Pilot, follow me",), "release_lost": ("Cover Charlie",),
+        "release_inactive": ("Go to Charlie",), "number_shadow": ("Proceed to nav Seven",),
+        "slot_clash": ("Alpha1, hold position", "Alpha One, hold position"),
+        "missing_two": ("Alpha Two, hold fire", "Alpha2, hold fire", "Rook, guard Alpha2"),
+        "same_id": ("Alpha Two, follow me", "Viper, follow me", "Javelin Two, follow me"),
+        "edge_mech": ("Attack the mech under my reticle", "Attack that mech", "Attack that"),
+        "release_unlocked": ("Attack my target",), "release_no_selection": ("Protect my target",),
+        "release": ("Don't hold fire", "Do not shoot that Atlas", "Alpha One, don't shoot",
+                    "Don't follow me, Alpha Three", "Hold fire, stranger", "Hold fire and follow me",
+                    "Attack then hold position", "Attack my target or follow me", "If I move, follow me",
+                    "I said follow me", "Go to waypoint Charlie or Bravo", "Alpha five, follow me",
+                    "Alpha One follow me", "Alpha1, follow me", "Viper, follow me, Rook", "Are we weapons free?",
+                    "Follow me, except Viper", "Hold fire until I say weapons free", "Go to nav Unknown",
+                    "Never attack that", "Guard, Alpha Two", "Alpha Two, escort Alpha Two", "Form on me. Hold fire.",
+                    "Attack. My target."),
+    }.items():
+        for phrase in phrases:
+            yield phrase, scene, None, None, None, None
+
+    for phrase in ("Alpha Two, follow me", "AI, follow me", "AI Pilot, follow me", "Attack that",
+                   "Alpha 4, protect my target"):
+        yield phrase, "sparse", None, None, None, None
+    for address, slots in (("", [3, 4]), ("Alpha Three, ", [3]), ("Alpha Four, ", [4])):
+        yield address + "Follow me", "sparse", FOLLOW, slots, None, None
+    for phrase in ("Alpha 3, defend Kilo", "Alpha Three defend Kilo please"):
+        yield phrase, "sparse", MOVE, [3], None, "kilo"
+    yield "Go to Echo", "sparse", MOVE, [3, 4], None, "echo"
+    yield "Go to this location", "sparse", MOVE, [3, 4], None, None
+    yield "Alpha Three, attack my target", "sparse", ATTACK, [3], "dasher", None
+    for phrase in ("Attack that mech", "Attack Dasher", "Attack a Dasher", "Attack that Dasher FMT-A",
+                   "Attack that Dasher FMT A"):
+        yield phrase, "sparse", ATTACK, [3, 4], "dasher", None
+    yield "Attack that Koshi", "sparse", ATTACK, [3, 4], "koshi", None
+    yield "Alpha Three, protect Alpha Four", "sparse", ESCORT, [3], "rook-mech", None
+    yield "Alpha 4 protect Alpha 3", "sparse", ESCORT, [4], "javelin-mech", None
+
+    for body in ("guard selected target", "guard the selected target", "escort my selected unit",
+                 "escort the selected unit", "escort the unit I selected", "protect the friendly I have selected",
+                 "protect that ally"):
+        yield "Alpha Two, " + body, "release", ESCORT, [2], "ally", None
+    for body in ("check fire", "dont shoot", "please do not fire"):
+        yield "Alpha Two, " + body, "release", FIRE, [2], None, "holdFire"
+    yield "Alpha Two, hold still", "release", STOP, [2], None, None
+    for lead in ("I want you to", "I need you to", "please,", "please"):
+        yield f"Alpha Two, {lead} follow me", "release", FOLLOW, [2], None, None
+    for body in ("defend waypoint Charlie over", "defend waypoint Charlie, over", "nav Charlie", "nav point Charlie"):
+        yield "Alpha Two, " + body, "release", MOVE, [2], None, "charlie"
+    yield "Alpha Two, attack, my target", "release", ATTACK, [2], "hunchback", None
+    for phrase in ("Stop! Stop!", "Stop. Stop.", "Follow me, follow me", "Follow me! Follow me!"):
+        yield phrase, "release", STOP if phrase.startswith("Stop") else FOLLOW, SLOTS, None, None
+    yield "Attack the nearest Atlas", "release", ATTACK, SLOTS, "atlas-east", None
+    yield "Go to point Charlie", "release", MOVE, SLOTS, None, "charlie"
+    for phrase in ("Go to where I am looking", "Go to where I am pointing", "Go right there", "Move right here",
+                   "Move to my crosshair"):
+        yield phrase, "release_ground", MOVE, SLOTS, None, None
+
+    for slot in (3, 4):
+        for prefix in ("Alpha", "Alfa"):
+            word = f"{prefix}{slot}"
+            for first in ("Alpha1", "Alfa1"):
+                yield f"{first}, guard {word}", "release_ai", None, None, None, None
+            for body in ("come on back to me", "protect my target", "attack my target", "attack that"):
+                action, target, detail = orders["guard my target" if body == "protect my target" else body]
+                yield f"{word}, {body}", "release_ai", action, [slot], target, detail
+            yield f"{word}, proceed to waypoint Bravo", "release_ai", MOVE, [slot], None, "bravo"
+            for phrase in (f"{word}. Cease fire!", f"{word}, please do not shoot.", f"Don't shoot, {word}"):
+                yield phrase, "release_ai", FIRE, [slot], None, "holdFire"
+            for body in ("hold fire then attack", "don't attack", "do not fire at the Atlas", "don't shoot?"):
+                yield f"{word}, {body}", "release_ai", None, None, None, None
+            for scene, body in (("missing_two", "guard Alpha2"), ("release_collision", "guard Charlie please"),
+                                ("release_inactive", "protect Charlie now"), ("release_no_selection", "guard my target"),
+                                ("release_unlocked", "attack my target")):
+                yield f"{word}, {body}", scene, None, None, None, None
+            for body in ("go to Charlie", "defend waypoint Charlie"):
+                yield f"{word}, {body}", "release_collision", MOVE, [slot], None, "charlie"
+            yield f"{word}, defend Bravo now", "release_collision", MOVE, [slot], None, "bravo"
+            yield f"Hold position {word}", "release_ai", STOP, [slot], None, None
+            yield f"Guard, {word}", "release_ai", None, None, None, None
+
+    # Boundary cases beyond the original review matrix.
+    for scene, phrases in {
+        "release": ("Please attack Alpha Two", "Could you attack Alpha Three?", "Alpha Two, do not attack",
+                    "Alpha2, please don't fire, Alpha3", "Alpha2, follow me! Alpha3, follow me!",
+                    "Alpha2, follow me. Alpha2, hold fire.", "Alpha2, cancel lance orders",
+                    "Rook, go to waypoint Charlie Alpha2", "Hold fire, Alpha2, Alpha3",
+                    "Alpha Two, don't open fire at that mech", "Attack another Atlas"),
+        "vanished": ("Protect Charlie", "Guard Charley now", "Cover Charlie, over", "Escort Charlie"),
+        "same_pawn": ("Viper, follow me", "Alpha2, hold fire", "Rook, escort Viper"),
+        "stale_literal": ("Defend waypoint Charlie now", "Go to waypoint Charlie Alpha2"),
+        "near_mech": ("Attack the mech under my reticle", "Shoot the mech in my sights"),
+        "blocked_mech": ("Attack that mech", "Attack the mech under my reticle"),
+        "vehicle_hit": ("Attack that mech",), "no_projection": ("Attack that mech",),
+        "far_mech": ("Attack that mech",), "wide_far": ("Attack that mech",),
+        "no_prior": ("Attack the next Jenner", "Attack another Jenner"),
+    }.items():
+        for phrase in phrases:
+            yield phrase, scene, None, None, None, None
+    yield "Alpha Two attack, my target", "release", ATTACK, [2], "hunchback", None
+    yield "Attack that Alpha2", "release", ATTACK, [2], "atlas-east", None
+    yield "Attack the mech under my reticle", "release", ATTACK, SLOTS, "atlas-east", None
+    yield "Attack that mech", "wide_near", ATTACK, SLOTS, "hunchback", None
+    yield "Defend waypoint Charlie", "vanished", MOVE, [2, 3], None, "charlie"
+    yield "Defend waypoint Charlie now", "live_literal", MOVE, SLOTS, None, "charlie-now"
+    yield "Go to waypoint Charlie Alpha2", "live_literal", MOVE, SLOTS, None, "charlie-slot"
+    yield "Guard Charlie now", "named_tail", ESCORT, [2, 3], "rook-mech", None
+    yield "Attack that Jenner", "no_prior", ATTACK, SLOTS, "jr-1", None
+    yield "Attack that Jenner", "posted_first", ATTACK, SLOTS, "jr-2", None
+    yield "Attack the nearest Jenner", "posted_first", ATTACK, SLOTS, "jr-1", None
+    yield "Attack the closest Jenner IIC", "posted_first", ATTACK, SLOTS, "jr-3", None
+    yield "Attack another Jenner", "posted_second", ATTACK, SLOTS, "jr-3", None
+    yield "Attack the next Jenner", "posted_third", ATTACK, SLOTS, "jr-1", None
+    yield "Attack another Atlas", "locked_atlas", ATTACK, SLOTS, "atlas-west", None
+    yield "Attack an Atlas", "locked_atlas", ATTACK, SLOTS, "atlas-east", None
+    yield "Attack the next Atlas", "posted_atlas", ATTACK, SLOTS, "atlas-east", None
+
+
+def release_scenes(scenes, baseline):
+    base = copy.deepcopy(baseline)
+    base["lance"] = base["lance"][1:]
+    for slot, member in enumerate(base["lance"], 2):
+        member["squadMemberId"] = slot
+    base["selectedFriendly"] = {"id": "ally", "generation": 1}
+    base["reticle"]["hitActor"] = base["contacts"][1]["actor"]
+    for contact in base["contacts"][:2]:
+        contact["kind"] = "Mech"
+    base["waypoints"].append({
+        "name": "Alpha", "marker": {"id": "alpha", "generation": 1},
+        "location": {"x": 1234, "y": 281, "z": 10}, "active": True,
+    })
+    scenes["release"] = base
+
+    def variant(name, **changes):
+        scene = copy.deepcopy(base)
+        scene.update(changes)
+        scenes[name] = scene
+        return scene
+
+    variant("release_ground", reticle={"groundHit": base["waypoints"][0]["location"]})
+    variant("release_unlocked", nativeAttackTarget=None, playerLock=None)
+    variant("release_no_selection", selectedFriendly=None)
+    for scene, names in (("release_ai", ["AI Pilot"] * 3), ("release_tester", ["Busch", "Wolff", "Mcmahan"]),
+                         ("slot_clash", ["Viper", "Alpha Two", "Alpha One"])):
+        for member, name in zip(variant(scene)["lance"], names):
+            member["callsign"] = name
+    missing = variant("missing_two")["lance"]
+    del missing[0]
+    missing[0]["callsign"] = "Alpha Two"
+    variant("same_id")["lance"][1]["squadMemberId"] = 2
+    variant("release_collision")["lance"][2]["callsign"] = "Charlie"
+    variant("release_lost")["lance"][2].update(callsign="Charlie", operational=False)
+    variant("release_inactive")["waypoints"][2]["active"] = False
+    labels = variant("number_shadow")["waypoints"]
+    labels[1]["name"] = "Seven"
+    labels[2]["name"] = "7"
+    labels[2]["marker"]["id"] = "seven-numeric"
+    for name, x, y, hit in (("near_mech", 972, 540, {}), ("edge_mech", 8, 8, {"hitActor": base["lance"][0]["pawn"]})):
+        scene = variant(name, reticle=hit, viewport={"x": 1920, "y": 1080})
+        scene["contacts"] = scene["contacts"][:1]
+        scene["contacts"][0]["projection"] = {"x": x, "y": y, "projected": True}
+
+    sparse = variant("sparse", selectedFriendly=None, playerLock=None, viewport={"x": 2048, "y": 1280},
+                     reticle={"groundHit": base["waypoints"][0]["location"]})
+    del sparse["lance"][0]
+    for member in sparse["lance"]:
+        member.update(callsign="AI", fireMode="WeaponsFree")
+    sparse["contacts"] = sparse["contacts"][:2]
+    for contact, chassis, unit, x, y in zip(sparse["contacts"], ("Dasher", "Koshi"), ("FMT-A", "MLX-B"),
+                                           (973, 1944), (618, 549)):
+        contact.update(chassis=chassis, displayName=f"{chassis} {unit}", projection={"x": x, "y": y, "projected": True})
+        contact["actor"]["id"] = chassis.lower()
+    sparse["nativeAttackTarget"] = sparse["contacts"][0]["actor"]
+    del sparse["waypoints"][1]
+    for marker, label in zip(sparse["waypoints"], ("Echo", "Delta", "Kilo")):
+        marker["name"] = label
+        marker["marker"]["id"] = label.lower()
+
+    variant("vanished", lance=base["lance"][:2], reservedCallsigns=["Charlie"])
+    variant("same_pawn")["lance"][1].update(pawn=base["lance"][0]["pawn"], operational=False)
+    variant("named_tail")["lance"][2]["callsign"] = "Charlie Now"
+    for name, active in (("stale_literal", False), ("live_literal", True)):
+        markers = variant(name)["waypoints"]
+        for label, identity in (("Charlie Now", "charlie-now"), ("Charlie Alpha2", "charlie-slot")):
+            markers.append({**markers[2], "name": label, "marker": {"id": identity, "generation": 1}, "active": active})
+    for name in ("blocked_mech", "vehicle_hit", "no_projection", "far_mech", "wide_near", "wide_far"):
+        scenes[name] = copy.deepcopy(scenes["near_mech"])
+    scenes["blocked_mech"]["reticle"] = {"hitActor": base["lance"][0]["pawn"]}
+    tank = {**base["contacts"][0], "actor": {"id": "tank", "generation": 1}, "kind": "Vehicle", "chassis": ""}
+    scenes["vehicle_hit"]["contacts"].append(tank)
+    scenes["vehicle_hit"]["reticle"] = {"hitActor": tank["actor"]}
+    del scenes["no_projection"]["contacts"][0]["projection"]
+    scenes["far_mech"]["contacts"][0]["projection"]["x"] = 1069
+    for name, dx in (("wide_near", 144), ("wide_far", 145)):
+        scenes[name]["viewport"].update(x=3440, y=1440)
+        scenes[name]["contacts"][0]["projection"].update(x=1720+dx, y=720)
+    for name, posted in (("no_prior", None), ("posted_first", 0), ("posted_second", 1), ("posted_third", 2)):
+        scene = variant(name, nativeAttackTarget=None, playerLock=None, reticle={})
+        for i, contact in enumerate(scene["contacts"]):
+            contact.update(actor={"id": f"jr-{i+1}", "generation": 1}, kind="Mech", distanceCm=5000+3000*i,
+                           chassis="Jenner IIC" if i == 2 else "Jenner", visibility="Visible")
+        if posted is not None:
+            for member in scene["lance"]:
+                member["lastPostedTarget"] = scene["contacts"][posted]["actor"]
+    for name in ("locked_atlas", "posted_atlas"):
+        scene = variant(name, nativeAttackTarget=base["contacts"][1]["actor"], playerLock=None, reticle={})
+        scene["contacts"][1]["distanceCm"] = 7500
+        scene["contacts"][2].update(distanceCm=8000, visibility="Visible")
+        if name == "posted_atlas":
+            for member in scene["lance"]:
+                member["lastPostedTarget"] = scene["contacts"][2]["actor"]
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -251,6 +603,26 @@ def main():
     radio["lance"] = [{**member, "squadMemberId": slot, "callsign": "AI Pilot"}
                       for slot, member in enumerate(radio["lance"][1:], start=2)]
     scenes["radio_slots"] = radio
+    scenes["radio_aim"] = {**radio, "reticle": scenes["split_aim"]["reticle"]}
+    scenes["name_variants"] = copy.deepcopy(radio)
+    for member, name in zip(scenes["name_variants"]["lance"], ("O'Neil", "Müller", "Keller")):
+        member["callsign"] = name
+    scenes["name_collision"] = copy.deepcopy(scenes["name_variants"])
+    scenes["name_collision"]["lance"][1]["callsign"] = "O-Neil"
+    scenes["lost_name_collision"] = copy.deepcopy(scenes["name_collision"])
+    scenes["lost_name_collision"]["lance"][1]["operational"] = False
+    scenes["literal_charley"] = copy.deepcopy(radio)
+    scenes["literal_charley"]["waypoints"].append(
+        {**radio["waypoints"][2], "name": "Charley", "marker": {"id": "literal-charley", "generation": 1}})
+    scenes["inactive_charley"] = copy.deepcopy(scenes["literal_charley"])
+    scenes["inactive_charley"]["waypoints"][-1]["active"] = False
+    scenes["tester_callsigns"] = copy.deepcopy(radio)
+    for member, name in zip(scenes["tester_callsigns"]["lance"], ("Busch", "Wolff", "Mcmahan")):
+        member["callsign"] = name
+    scenes["tester_callsign_exact"] = copy.deepcopy(scenes["tester_callsigns"])
+    scenes["tester_callsign_exact"]["lance"][1]["callsign"] = "Bush"
+    scenes["tester_callsign_ambiguous"] = copy.deepcopy(scenes["tester_callsigns"])
+    scenes["tester_callsign_ambiguous"]["lance"][1]["callsign"] = "Busch"
     scenes["radio_selected_friendly"] = {**radio, "selectedFriendly": {"id": "selected-ally", "generation": 1}}
     scenes["radio_selected_self"] = {**radio, "selectedFriendly": radio["lance"][0]["pawn"]}
     for name in ("radio_lost_slot", "radio_missing_slot", "radio_name_collision", "radio_duplicate_slot"):
@@ -302,6 +674,17 @@ def main():
         aimed = hostile(identity, kind)
         scenes[name]["contacts"].append(aimed)
         scenes[name]["reticle"]["hitActor"] = aimed["actor"]
+    scenes["literal_adless"] = copy.deepcopy(baseline)
+    scenes["literal_adless"]["contacts"].append(hostile("adless", "Mech", displayName="Adless"))
+    scenes["only_adless"] = {**baseline, "contacts": [hostile("adless", "Mech", displayName="Adless")]}
+    scenes["unavailable_literal_adless"] = copy.deepcopy(scenes["literal_adless"])
+    scenes["unavailable_literal_adless"]["contacts"][-1]["visibility"] = "Occluded"
+    scenes["number_conflict"] = copy.deepcopy(baseline)
+    scenes["number_conflict"]["lance"][3]["callsign"] = "Javelin"
+    scenes["adless_unseen"] = {**baseline, "contacts": []}
+    scenes["chassis_collision"] = {**baseline, "contacts": [
+        hostile("cross-spaced", "Mech", displayName="Cross Hair"),
+        hostile("cross-joined", "Mech", displayName="Crosshair")]}
     scenes["mech_projection"] = copy.deepcopy(baseline)
     scenes["mech_projection"].update(reticle={}, viewport={"x": 1920, "y": 1080})
     for contact, x, distance in zip(scenes["mech_projection"]["contacts"], (1500, 972, 760), (4000, 15000, 10000)):
@@ -311,6 +694,7 @@ def main():
         hostile(identity, "Mech", displayName=label, distanceCm=distance)
         for identity, label, distance in (("jenner-base", "Jenner", 6000), ("jenner-iic", "Jenner IIC", 9000))
     )
+    release_scenes(scenes, baseline)
     encoded = {name: json.dumps(scene) for name, scene in scenes.items()}
     failures = 0
     count = 0
@@ -339,7 +723,7 @@ def main():
             wrong_location = info["orderContext"]["targetLocation"] != expected_location
         defense_words = ("defend", "guard", "hold checkpoint", "cover ", "protect ", "lock down", "take up defense")
         expects_free = order == MOVE and detail and any(word in phrase.casefold() for word in defense_words)
-        wrong_fire = expects_free and bool(plan) and plan["requestedFireMode"] != "weaponsFree"
+        wrong_fire = order == MOVE and bool(plan) and plan["requestedFireMode"] != ("weaponsFree" if expects_free else None)
         expects_ambiguity = order is None and scene in ("charlie_collision", "charlie_lost_pilot")
         wrong_reason = expects_ambiguity and resolution["reason"] != "ambiguousTarget"
         if actual != expected or wrong_location or wrong_fire or wrong_reason:

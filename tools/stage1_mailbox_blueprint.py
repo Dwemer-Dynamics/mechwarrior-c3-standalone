@@ -40,14 +40,14 @@ def bind_push_to_talk(graph):
     return graph
 
 
-def _attach(graph, search, new_node):
+def _attach(graph, search, new_node, output="then"):
     existing = _find_node(graph, search)
     pin = next((pin for pin in _PIN.finditer(existing.group(0))
-                if pin.group(2) == "then" and 'Direction="EGPD_Output"' in pin.group(0)), None)
+                if pin.group(2) == output and 'Direction="EGPD_Output"' in pin.group(0)), None)
     if pin is None or "LinkedTo=" in pin.group(0):
         raise ValueError("The node must have one disconnected execution output: " + search)
     execute = next(item for item in new_node.pins if item.name == "execute")
-    execute.links.append((existing.group(1), Pin("then", "exec", output=True, guid=pin.group(1))))
+    execute.links.append((existing.group(1), Pin(output, "exec", output=True, guid=pin.group(1))))
     link = "LinkedTo=({} {},),".format(new_node.name, execute.guid)
     line = pin.group(0).replace("PersistentGuid=", link + "PersistentGuid=", 1)
     start, end = existing.start() + pin.start(), existing.start() + pin.end()
@@ -130,5 +130,22 @@ def mailbox_graph(compiled_input):
     cancel_request = _request("C3Cancel", "cancel", 920, release)
     clear = _variable("C3ClearUtterance", "Set", UTTERANCE, 4250, 920, default="")
     cancel_request[-1].connect("then", clear, "execute")
-    nodes = [*startup, *press, pending, nonempty, release, *start_request, *cancel_request, clear]
+    # Loss of the cockpit can swallow the release edge. Cancel the active press
+    # and forget any pending reply before allowing a new cockpit to consume it.
+    lose = _branch("C3LostCockpit", 2140, 1560)
+    graph = _attach(graph, 'Name="C3_CockpitBranch"', lose, "else")
+    nonempty.connect("ReturnValue", lose, "Condition")
+    abort = _request("C3Lost", "cancel", 1560, lose)
+    abort[-1].connect("then", clear, "execute")
+    wait = _variable("C3UnseatedPending", "Get", "C3Pending", 2140, 1830)
+    check = _call("C3UnseatedHasReply", STRINGS, "NotEqual_StrStr", 2430, 1840,
+                  [Pin("A", "string"), Pin("B", "string", default=""), _bool()], pure=True)
+    wait.connect("C3Pending", check, "A")
+    gate = _branch("C3CancelUnseated", 2710, 1820)
+    check.connect("ReturnValue", gate, "Condition")
+    lose.connect("else", gate, "execute")
+    forget = _variable("C3AbandonUnseated", "Set", "C3Pending", 3040, 1820, default="")
+    gate.connect("then", forget, "execute")
+    nodes = [*startup, *press, pending, nonempty, release, *start_request, *cancel_request, clear,
+             lose, *abort, wait, check, gate, forget]
     return graph.rstrip() + "\n" + "\n".join(node.serialize() for node in nodes) + "\n"

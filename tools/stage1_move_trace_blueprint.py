@@ -1,12 +1,12 @@
 """Sample the stock worker and blackboard after a C3 move posts."""
 
 from stage1_attack_blueprint import _path, sequence, vector
-from stage1_blueprint import GAMEPLAY, MATH, SYSTEM, Node, Pin, _bool, _branch, _call, _world, _writer
+from stage1_blueprint import GAMEPLAY, MATH, SYSTEM, Pin, _bool, _branch, _call, _world, _writer
 from stage1_dispatch_blueprint import CONTROLLER, _binary, _get_json, _guards, _link, _obj_eq, _real_time
 from stage1_escort_blueprint import BLACKBOARD, _blackboard, _literal_name
-from stage1_mailbox_blueprint import _concat
+from stage1_mailbox_blueprint import STRINGS, _concat
 from stage1_move_blueprint import _axes
-from stage1_release_blueprint import MECH, _cast_actor, _cast_mech, _json_object, _not, _text_to_string, _valid
+from stage1_release_blueprint import MECH, _cast_actor, _cast_mech, _json_object, _not, _select_text, _text_to_string, _valid
 from stage1_roster_blueprint import JSON, JSON_LIBRARY, MEMBER, MW, PLAYER, _array, _foreach, _object, _property
 from stage1_waypoint_blueprint import _foreach_label, _location
 
@@ -50,16 +50,25 @@ class MoveJobTrace:
             ("recipientIds", "JsonArray", recipients), ("postedAt", "Float", (now, "ReturnValue")),
             ("requestedLocation", "JsonObject", (goal, "ReturnValue")),
         ], x + 530, y + 240, pure=False)
-        _link(posted[0], record, posted[1])
+        # One map per bridge session. A single immutable release stores all requested pilots.
+        # Keep at most 24 samples and never let diagnostic pressure block an order.
+        count = self.memory(prefix + "Size", "Length", x, y + 480, None, None)
+        room = _binary(prefix + "HasSpace", MATH, "LessEqual_IntInt", (count, "ReturnValue"), "21", "int",
+                       x + 240, y + 530)
+        gate = _guards(prefix + "CanQueue", [room], x + 250, y)[0]
+        _link(posted[0], gate, posted[1])
+        _link(gate, record)
         prior = record
         entries = []
         for index, phase in enumerate(PHASES):
+            key = _concat(prefix + phase + "Key", x + 1110 + index * 230, y + 370, b=phase)
+            self.utterance[0].connect(self.utterance[1], key, "A")
             set_phase = self.memory(prefix + phase, "Add", x + 1110 + index * 230, y,
-                                    phase, (record, "ReturnValue"))
+                                    (key, "ReturnValue"), (record, "ReturnValue"))
             _link(prior, set_phase)
             prior = set_phase
-            entries.append(set_phase)
-        return [now, *goal_nodes, *fields, *entries]
+            entries.extend([key, set_phase])
+        return [now, *goal_nodes, *fields, count, room, gate, *entries]
 
     def pulse(self):
         x, y = 3800, 19900
@@ -67,15 +76,14 @@ class MoveJobTrace:
         more = _binary("C3MoveSamplesRemain", MATH, "Greater_IntInt", (count, "ReturnValue"), "0", "int", x + 240, y + 200)
         active = _branch("C3MoveTraceTick", x, y)
         more.connect("ReturnValue", active, "Condition")
-        phases = Node("C3MoveTracePhases", "K2Node_MakeArray", x + 245, y + 430, [
-            Pin("Array", "string", container="Array", output=True),
-            *(Pin(f"[{index}]", "string", default=name) for index, name in enumerate(PHASES)),
-        ], ("NumInputs=" + str(len(PHASES)),))
+        # Snapshot the keys so completed entries can be removed while the loop runs.
+        phases = self.memory("C3MoveTraceKeys", "Keys", x + 245, y + 430, None, None)
         loop = _foreach_label("C3EachMoveTracePhase", x + 480, y)
-        phases.connect("Array", loop, "Array")
-        active.connect("then", loop, "Exec")
-        phase = (loop, "Array Element")
-        context = self.memory("C3MoveTraceContext", "Find", x + 730, y + 210, phase, None)
+        _link(active, phases)
+        phases.connect("Keys", loop, "Array")
+        phases.connect("then", loop, "Exec")
+        key = (loop, "Array Element")
+        context = self.memory("C3MoveTraceContext", "Find", x + 730, y + 210, key, None)
         has_context = _guards("C3MoveTraceContextPresent", [context], x + 740, y)[0]
         _link(loop, has_context, "LoopBody")
         record = (context, "Value")
@@ -86,10 +94,21 @@ class MoveJobTrace:
         ], pure=True)
         now.connect("ReturnValue", elapsed, "A")
         posted.connect("ReturnValue", elapsed, "B")
-        # Use exact numeric indexes so the display names of the three phases are only stored in one place.
-        first = _binary("C3IsPostSample", MATH, "EqualEqual_IntInt", (loop, "Array Index"), "0", "int", x + 990, y + 580)
-        next_sample = _binary("C3IsAssignmentSample", MATH, "EqualEqual_IntInt", (loop, "Array Index"), "1", "int",
-                              x + 990, y + 750)
+        token = _get_json("C3SampleToken", "String", "utterance", record, x + 710, y + 640)
+        tests = []
+        for index, name in enumerate(PHASES[:2]):
+            expected = _concat("C3SampleKey" + name, x + 940, y + 650 + 190 * index, b=name)
+            token.connect("ReturnValue", expected, "A")
+            matches = _binary("C3SampleIs" + name, STRINGS, "EqualEqual_StrStr", key,
+                              (expected, "ReturnValue"), "string", x + 1180, y + 680 + 190 * index)
+            tests.extend([expected, matches])
+        first, next_sample = tests[1], tests[3]
+        later = _select_text("C3LaterSampleName", x + 1250, y + 1040, PHASES[1], PHASES[2])
+        next_sample.connect("ReturnValue", later, "bPickA")
+        name = _select_text("C3SampleName", x + 1490, y + 1040, PHASES[0])
+        first.connect("ReturnValue", name, "bPickA")
+        later.connect("ReturnValue", name, "B")
+        phase = (name, "ReturnValue")
         select_later = _call("C3TraceLaterDelay", MATH, "SelectFloat", x + 1230, y + 670, [
             Pin("A", "float", default="0.35"), Pin("B", "float", default="3.0"),
             Pin("bPickA", "bool"), Pin("ReturnValue", "float", output=True),
@@ -126,10 +145,10 @@ class MoveJobTrace:
         folder.connect("ReturnValue", writer, "SaveDirectory")
         line.connect("ReturnValue", writer, "SaveText")
         _link(completed, writer, completion_pin)
-        forget = self.memory("C3CompleteMoveTraceSample", "Remove", x + 4480, y - 240, phase, None)
+        forget = self.memory("C3CompleteMoveTraceSample", "Remove", x + 4480, y - 240, key, None)
         _link(writer, forget)
-        return active, [count, more, active, phases, loop, context, has_context, posted, now, elapsed, first,
-                        next_sample, select_later, delay, elapsed_enough, due, *roster_nodes, *nodes,
+        return active, [count, more, active, phases, loop, context, has_context, posted, now, elapsed, token,
+                        *tests, later, name, select_later, delay, elapsed_enough, due, *roster_nodes, *nodes,
                         encode, line, saved, folder, writer, forget]
 
     def _roster(self, entry, record, x, y):

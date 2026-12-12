@@ -4,13 +4,15 @@ internal static class Program
 {
     public static int Main(string[] args)
     {
+        var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (args is ["diagnostics", ..])
+            return VoiceDiagnostics.Run(localAppData, args[1..]);
         if (args is not ["game-session"])
             return 2;
 
         try
         {
-            var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var install = new VoiceInstallation(AppContext.BaseDirectory, localAppData);
             using var session = new Mutex(false, @"Local\MechWarriorC3.VoiceLifecycle");
             try
@@ -28,7 +30,10 @@ internal static class Program
         }
         catch (Exception error)
         {
-            VoiceInstallation.LogFailure(error.Message);
+            // Diagnostics are shareable. Avoid exporting the player's filesystem paths.
+            VoiceInstallation.LogFailure(localAppData, error is InvalidOperationException
+                ? "Startup failed. Check the MW5Mercs\\Mods\\MechWarriorC3\\Speech installation path."
+                : $"Startup failed ({error.GetType().Name}).");
             return 1;
         }
     }
