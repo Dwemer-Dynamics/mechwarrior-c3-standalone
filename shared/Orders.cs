@@ -46,7 +46,15 @@ internal enum Reason
     AlreadyInRequestedState,
     NoEcmRecipients,
     InvalidBattleSnapshot,
-    EscortNeedsOnePilot
+    EscortNeedsOnePilot,
+    MicrophoneUnavailable,
+    CaptureInterrupted,
+    CaptureExpired,
+    HelperNotReady,
+    TooQuiet,
+    TooShort,
+    NoSpeechDecoded,
+    DecodeFailed
 }
 
 internal sealed record Contact(ActorRef Actor, string Chassis, Attitude Attitude, Visibility Visibility, bool Alive,
@@ -55,7 +63,7 @@ internal sealed record Contact(ActorRef Actor, string Chassis, Attitude Attitude
 internal readonly record struct ScreenProjection(float X, float Y, bool Projected);
 internal readonly record struct ViewportSize(float X, float Y);
 internal sealed record LanceMember(int SquadMemberId, string Callsign, ActorRef Pawn, bool IsAi, bool Operational,
-    FireMode? FireMode = null, bool HasEcm = false);
+    FireMode? FireMode = null, bool HasEcm = false, ActorRef? LastPostedTarget = null);
 internal sealed record Reticle(ActorRef? HitActor, WorldPoint? GroundHit);
 internal sealed record NavigationPoint(WorldPoint Requested, WorldPoint Projected);
 internal sealed record Waypoint(ActorRef Marker, string Name, WorldPoint Location, bool Active);
@@ -72,7 +80,8 @@ internal sealed record BattleSnapshot(
     ActorRef? NativeAttackTarget,
     ImmutableArray<Waypoint> Waypoints,
     ViewportSize? Viewport = null,
-    ActorRef? SelectedFriendly = null);
+    ActorRef? SelectedFriendly = null,
+    string[]? ReservedCallsigns = null);
 
 // Values are shaped after the stock order structs. ActorRef stands in for an Unreal object reference.
 internal sealed record SquadCommandOrderContext(ActorRef IssuerPawn, ActorRef? TargetActor, WorldPoint? TargetLocation);

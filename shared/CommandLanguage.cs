@@ -7,7 +7,7 @@ namespace C3;
 internal enum OrderClass { AttackOrder, FollowOrder, GoToLocationOrder, ToggleHoldFireWeaponsFreeOrder, ToggleECMMode, CloseLanceSelector, EscortOrder, HoldPositionOrder }
 
 internal enum FireMode { HoldFire, WeaponsFree }
-internal enum ReticleAttack { None, Mech, Vehicle, Building, Any, Target }
+internal enum ReticleAttack { None, Mech, Vehicle, Building, Any, Target, DirectMech }
 
 internal readonly record struct SpokenCommand(
     string Recipient, OrderClass OrderClass, string Chassis = "", bool NativeAttackTarget = false,
@@ -21,7 +21,7 @@ internal static class CommandLanguage
     private const string SpokenWaypointLabels = "alpha|bravo|charlie|delta|echo|foxtrot|golf|hotel|india|juliet|kilo|" +
         "lima|mike|november|oscar|papa|quebec|romeo|sierra|tango|uniform|victor|whiskey|x-ray|x ray|yankee|zulu";
     private const string WaypointLabel = SpokenWaypointLabels + "|alfa|charley|juliett|whisky|fox trot|[0-9]+";
-    private const string MarkerWord = @"way ?point|check ?point|nav(?:[ -]point|point| marker)?|navigation (?:point|marker)";
+    private const string MarkerWord = @"way ?point|check ?point|nav(?:[ -]point|point| marker)?|navigation (?:point|marker)|point";
     private static readonly Regex BlockedWording = new(
         """["“”‘;:()\[\]]|\b(?:not|never|don't|dont|cannot|can't|cant|unless|until|if|instead|excluding|without|belay|abort|scratch that|cancel (?:the )?attack|(?:i|he|she|they|you) (?:said|heard|told))\b""",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -36,9 +36,10 @@ internal static class CommandLanguage
     private static readonly Regex SpeechTail = new(
         @"(?:,? (?:guys|folks))$", RegexOptions.CultureInvariant);
     private static readonly Regex RepeatedSpeech = new(@"^(.{1,160}) \1$", RegexOptions.CultureInvariant);
+    private static readonly Regex RepeatedOrder = new(@"^(.{1,160})[!,.] \1[.!]?$", RegexOptions.CultureInvariant);
     private static readonly Regex NegativeFireImperative = new(
-        @"^(?<address>(?:[\p{L}\d '-]{1,48}, *)?)(?:don't|don’t|do not) (?:shoot|fire|open fire)[.!]?$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"^(?:(?<prefix>[\p{L}\d '-]{1,48}?)(?:[,.] *| - | ))??(?:please,? )?(?:don['’]?t|do not) (?:shoot|fire|open fire)(?:,? (?:please|now))?(?:(?<pause>,)? (?<suffix>[\p{L}\d '-]{1,48}))?[.!]?$",
+        RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, SpokenCommand> ExactOrders = BuildExactOrders();
     private static readonly string[] WaypointMoveLeads =
     [
@@ -91,14 +92,30 @@ internal static class CommandLanguage
         if (input.Length > 640)
             return false;
         if (isSpeech)
-            input = NegativeFireImperative.Replace(input.Trim(), "${address}hold fire");
+        {
+            input = Normalize(input);
+            // Collapse identical utterances before testing internal punctuation.
+            // Keep "Attack. My target." and all non-identical pairs separate.
+            if (RepeatedOrder.Match(input) is { Success: true } repeat)
+                input = repeat.Groups[1].Value;
+            if (NegativeFireImperative.Match(input) is { Success: true } negative)
+            {
+                var prefix = negative.Groups["prefix"].Value;
+                var suffix = negative.Groups["suffix"].Value;
+                if (suffix.Length > 0 && (prefix.Length > 0 ||
+                    !negative.Groups["pause"].Success && CommandResolver.AlphaSlot(suffix, true) is null))
+                    return false;
+                var address = prefix.Length > 0 ? prefix : suffix;
+                input = address.Length > 0 ? address + ", hold fire" : "hold fire";
+            }
+        }
         if (IsBlocked(input))
             return false;
         var normalized = Normalize(input).TrimEnd('.', '!', '?');
         if (isSpeech)
             normalized = NormalizeSpeechTranscript(normalized);
-        if (isSpeech && normalized == "attack, my target")
-            normalized = "attack my target";
+        if (isSpeech && (normalized == "attack, my target" || normalized.EndsWith(" attack, my target", StringComparison.Ordinal)))
+            normalized = normalized[..^"attack, my target".Length] + "attack my target";
 
         var separator = normalized.IndexOf(',');
         if (separator >= 0)
@@ -149,6 +166,8 @@ internal static class CommandLanguage
     internal static bool TryParseOrder(string recipient, string normalized, out SpokenCommand command, bool isSpeech)
     {
         command = default;
+        if (isSpeech && normalized.StartsWith("please, ", StringComparison.Ordinal))
+            normalized = normalized["please, ".Length..];
         if (recipient.Length == 0 || normalized.Contains(','))
             return false;
 
@@ -174,7 +193,7 @@ internal static class CommandLanguage
             command = new(recipient, OrderClass.EscortOrder, EscortTarget: "my target");
             return true;
         }
-        if (isSpeech && exact == "close lans orders" && IsLance(recipient))
+        if (isSpeech && IsLance(recipient) && exact is ("close lans orders" or "close lands orders" or "close lens orders"))
         {
             command = new(recipient, OrderClass.CloseLanceSelector);
             return true;
@@ -235,7 +254,7 @@ internal static class CommandLanguage
         var aimedType = AimedType.Match(NormalizeCrosshair(noun).Replace('’', '\''));
         var aim = (aimedType.Success ? aimedType.Groups["kind"].Value : noun) switch
         {
-            "mech" or "battlemech" => ReticleAttack.Mech,
+            "mech" or "battlemech" => aimedType.Success ? ReticleAttack.DirectMech : ReticleAttack.Mech,
             "vehicle" or "tank" => ReticleAttack.Vehicle,
             "building" or "structure" => ReticleAttack.Building,
             "thing" when article is "that" or "this" or "the" => ReticleAttack.Any,
@@ -270,6 +289,8 @@ internal static class CommandLanguage
         }
 
         Add(new("", OrderClass.CloseLanceSelector),
+            "close orders", "close the orders", "close lance order", "close the lance order", "cancel lance orders",
+            "cancel the lance orders", "dismiss orders", "dismiss the orders", "close lance commands",
             "cancel orders", "cancel order", "close lance orders", "dismiss the squad orders panel",
             "put away the lance command menu", "close the lance orders", "close the order menu",
             "close order menu", "close lance menu", "close the lance menu", "close orders menu",
@@ -353,7 +374,7 @@ internal static class CommandLanguage
         Add(new("", OrderClass.HoldPositionOrder),
             "stop", "hold position", "hold your position", "stay put", "stop moving", "hold here",
             "halt", "halt here", "hold where you are", "stay where you are", "stay right there",
-            "hold your ground", "maintain position", "maintain your position", "stop where you are");
+            "hold your ground", "maintain position", "maintain your position", "stop where you are", "hold still");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.HoldFire),
             "hold fire", "cease fire", "ceasefire", "stop shooting", "stop shooting for now",
@@ -369,7 +390,7 @@ internal static class CommandLanguage
             "set weapons to hold fire", "put your guns on hold", "stand down your weapons",
             "keep every weapon on hold", "hold your shots", "keep the weapons quiet for me",
             "cut the shooting", "cease any shooting right now", "check your fire", "hold all shots",
-            "keep your finger off the trigger", "cease shooting");
+            "keep your finger off the trigger", "cease shooting", "check fire");
 
         Add(new("", OrderClass.ToggleHoldFireWeaponsFreeOrder, RequestedFireMode: FireMode.WeaponsFree),
             "weapons free", "resume fire", "fire at will", "all fire", "attack", "you are cleared to fire",
@@ -433,7 +454,8 @@ internal static class CommandLanguage
 
         var move = new SpokenCommand("", OrderClass.GoToLocationOrder);
         Add(move,
-            "go to location", "move yourselves to that spot",
+            "go to location", "move yourselves to that spot", "go right here", "go right there",
+            "move right here", "move right there",
             "take up positions at the spot under my crosshair", "move to my crosshair",
             "move to my reticle", "go to my crosshair", "go to my reticle", "move up there",
             "move to the spot i'm pointing at", "move to the spot i am pointing at",
@@ -455,6 +477,7 @@ internal static class CommandLanguage
 
         foreach (var marker in SpokenWaypointLabels.Split('|'))
             Add(move with { Waypoint = NormalizeWaypointLabel(marker) }, "nav " + marker, "waypoint " + marker,
+                "nav point " + marker, "navpoint " + marker,
                 "go to " + marker, "head checkpoint " + marker, "head to checkpoint " + marker);
 
         string[] bareMoveVerbs =
@@ -485,7 +508,7 @@ internal static class CommandLanguage
         string[] aimObjects =
         [
             "where i'm pointing", "where i am pointing", "where i'm aiming", "where i am aiming",
-            "where my crosshair is pointing", "where my reticle is pointing"
+            "where my crosshair is pointing", "where my reticle is pointing", "where i'm looking", "where i am looking"
         ];
         AddCombinations(aimLeads, aimObjects);
 
@@ -583,6 +606,8 @@ internal static class CommandLanguage
 
     private static string NormalizeSpeechLead(string text)
     {
+        if (text.StartsWith("please, ", StringComparison.Ordinal))
+            return "please " + text["please, ".Length..];
         const string groupRequest = "could you all ";
         if (text.StartsWith(groupRequest, StringComparison.Ordinal))
             return "all of you, " + text[groupRequest.Length..];

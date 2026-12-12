@@ -4,7 +4,11 @@ namespace C3;
 
 internal enum IntentStatus { ExactOrder, InvalidSnapshot, BlockedWording, NoMatch, AmbiguousAddress, Proposed, Unresolved }
 
-internal sealed record IntentObservation(IntentStatus Status, Resolution? Resolution = null, OrderClass? CandidateOrder = null);
+internal sealed record IntentObservation(IntentStatus Status, Resolution? Resolution = null, OrderClass? CandidateOrder = null)
+{
+    // Keep the parsed scope for recovery checks without adding spoken text to diagnostics.
+    internal SpokenCommand? Candidate { get; init; }
+}
 
 internal static class LocalIntentProbe
 {
@@ -14,7 +18,7 @@ internal static class LocalIntentProbe
         RegexOptions.CultureInvariant);
     private static readonly Regex AddressPause = new(@"[,]|\. | - ", RegexOptions.CultureInvariant);
     private static readonly Regex RequestLead = new(
-        @"^(?:(?:could|can|would|will) you (?:please )?|please |kindly |let's |go ahead and |i need you to )",
+        @"^(?:(?:could|can|would|will) you (?:please )?|please |kindly |let's |go ahead and |i (?:need|want) you to )",
         RegexOptions.CultureInvariant);
     private static readonly Regex RequestTail = new(
         @",? (?:right now|now|please)$", RegexOptions.CultureInvariant);
@@ -90,6 +94,20 @@ internal static class LocalIntentProbe
         }
 
         var candidate = MatchBody(text);
+        // Whisper often omits the final comma. Only an explicit radio slot can
+        // follow a complete order without one. "Guard Alpha Two" names the
+        // protected unit, and "Attack Alpha Two" cannot mean weapons free.
+        var last = text.LastIndexOf(' ');
+        if (last > 0)
+        {
+            var prior = text.LastIndexOf(' ', last - 1);
+            var splitAt = CommandResolver.AlphaSlot(text[(last + 1)..], true) is not null ? last : prior;
+            if (splitAt > 0 && CommandResolver.AlphaSlot(text[(splitAt + 1)..], true) is not null &&
+                MatchBody(text[..splitAt]) is { } body &&
+                !(candidate is { OrderClass: OrderClass.AttackOrder } && body.OrderClass != OrderClass.AttackOrder) &&
+                body.OrderClass is not (OrderClass.EscortOrder or OrderClass.CloseLanceSelector))
+                candidate = body with { Recipient = text[(splitAt + 1)..] };
+        }
         // An unpunctuated prefix can become a recipient only if it matches this release's roster.
         for (var split = text.IndexOf(' '); split > 0; split = text.IndexOf(' ', split + 1))
         {
@@ -121,7 +139,10 @@ internal static class LocalIntentProbe
         IReadOnlyDictionary<ActorRef, ActorRef>? lastAttacks)
     {
         var resolution = CommandResolver.Resolve(order, snapshot, isSpeech: true, lastAttacks);
-        return new(resolution.Plan is null ? IntentStatus.Unresolved : IntentStatus.Proposed, resolution, order.OrderClass);
+        return new(resolution.Plan is null ? IntentStatus.Unresolved : IntentStatus.Proposed, resolution, order.OrderClass)
+        {
+            Candidate = order
+        };
     }
 
     private static SpokenCommand? MatchBody(string text)

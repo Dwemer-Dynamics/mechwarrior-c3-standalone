@@ -23,6 +23,40 @@ Check(analysis.Rejection is null && analysis.Samples.Max() > 210f / 32768, "quie
 Check(OfflineSpeech.PrepareAudio(new byte[32000]).Rejection == "tooQuiet", "silence");
 Check(OfflineSpeech.PrepareAudio(new byte[320]).Rejection == "tooShort", "short press");
 Check(OfflineSpeech.PrepareAudio(new byte[6411]).Rejection == "invalidPcm", "incomplete sample");
+foreach (var pattern in new[] { "dc120", "isolated clicks", "split clicks", "partial window" })
+{
+    var clip = new byte[pattern == "partial window" ? 20 * 320 + 318 : 32000];
+    if (pattern == "dc120")
+        for (var i = 0; i < clip.Length; i += 2)
+            BinaryPrimitives.WriteInt16LittleEndian(clip.AsSpan(i), 120);
+    else if (pattern == "partial window")
+        for (var i = 17 * 320; i < clip.Length; i += 2)
+            BinaryPrimitives.WriteInt16LittleEndian(clip.AsSpan(i), (short)(i % 4 == 0 ? 500 : -500));
+    else
+        foreach (var sample in pattern == "isolated clicks" ? new[] { 1600, 3200, 4800, 6400 } : new[] { 1599, 1600, 12799, 12800 })
+            BinaryPrimitives.WriteInt16LittleEndian(clip.AsSpan(sample * 2), 1800);
+    Check(OfflineSpeech.PrepareAudio(clip, OfflineSpeech.SampleRate / 5).Rejection == "tooQuiet", pattern);
+}
+
+var minimum = new byte[6400];
+for (var i = 0; i < 4 * 320; i += 2)
+    BinaryPrimitives.WriteInt16LittleEndian(minimum.AsSpan(i), (short)(i % 4 == 0 ? 116 : -116));
+Check(OfflineSpeech.PrepareAudio(minimum).Rejection is null, "four adjacent quiet windows");
+Check(OfflineSpeech.PrepareAudio(minimum, 3200).Rejection is null, "CPU lead-in excluded from activity");
+
+// Optional in-memory checks on a private set of known spoken commands, without decoding or logging their names.
+if (args is [var recordings])
+{
+    var count = 0;
+    foreach (var recording in Directory.EnumerateFiles(recordings, "*.wav"))
+    {
+        var pcm = OfflineSpeech.ReadReplay(recording);
+        Check(OfflineSpeech.PrepareAudio(pcm).Rejection is null &&
+              OfflineSpeech.PrepareAudio(pcm, 3200).Rejection is null, $"saved clip {++count}");
+    }
+    Check(count > 0, "saved commands present");
+    Console.WriteLine($"Accepted {count} saved commands.");
+}
 
 foreach (var scenario in new[] { "continuous", "interrupted", "resumed", "delayed callbacks" })
 {
@@ -51,7 +85,31 @@ foreach (var scenario in new[] { "continuous", "interrupted", "resumed", "delaye
     var recorded = await capture.FinishAsync(CancellationToken.None);
     Check(recorded.Length == 750 * device.WaveFormat.AverageBytesPerSecond / 1000, scenario);
 }
-Console.WriteLine("All audio preparation and capture checks passed.");
+foreach (var duration in new[] { 5000, 5020, 5200 })
+{
+    var clock = new ManualClock();
+    var device = new TestInput { FlushMilliseconds = 20 };
+    using var capture = new MicrophoneCapture(device, clock);
+    clock.Advance(duration);
+    device.Deliver(duration);
+    Check(capture.Expired == (duration == 5200), $"release deadline at {duration} ms");
+    if (capture.Expired)
+    {
+        try { await capture.FinishAsync(CancellationToken.None); }
+        catch (CaptureTooLongException) { continue; }
+        throw new Exception("An expired capture reached transcription.");
+    }
+    Check((await capture.FinishAsync(CancellationToken.None)).Length == OfflineSpeech.MaxPcmBytes,
+          $"bounded release at {duration} ms");
+}
+{
+    var device = new TestInput();
+    using var capture = new MicrophoneCapture(device);
+    device.StopRecording();
+    Check(capture.Interrupted, "device disconnected before release");
+}
+await MailboxChecks.Verify();
+Console.WriteLine("All audio preparation, capture and mailbox checks passed.");
 
 static void Check(bool passed, string name)
 {

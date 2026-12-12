@@ -71,9 +71,9 @@ def _filtered_recipients():
 
 
 def _map(label, action, x, y, key=None, value=None, key_type="int", value_class=ACTOR, value_category="object"):
-    inputs = [Pin("TargetMap", key_type, container="Map", reference=True, const=action in ("Find", "Length", "Values"),
+    inputs = [Pin("TargetMap", key_type, container="Map", reference=True, const=action in ("Find", "Length", "Values", "Keys"),
                   map_value_class=value_class, map_value_category=value_category)]
-    if action not in ("Clear", "Length", "Values"):
+    if action not in ("Clear", "Length", "Values", "Keys"):
         literal = str(key) if isinstance(key, (int, str)) else None
         inputs.append(Pin("Key", key_type, default=literal, auto_default="0" if key_type == "int" else None,
                           reference=True, const=True))
@@ -87,6 +87,8 @@ def _map(label, action, x, y, key=None, value=None, key_type="int", value_class=
         inputs.append(Pin("ReturnValue", "int", output=True))
     if action == "Values":
         inputs.append(Pin("Values", value_category, value_class=value_class, output=True, container="Array"))
+    if action == "Keys":
+        inputs.append(Pin("Keys", key_type, output=True, container="Array"))
     node = _call(label, MAP_LIBRARY, "Map_" + action, x, y, inputs, pure=action in ("Find", "Length"))
     if isinstance(key, tuple):
         key[0].connect(key[1], node, "Key")
@@ -768,6 +770,9 @@ def dispatch_graph(compiled_mailbox):
     poll, consume, plan, session, utterance, response = _response_reader()
     trace = MoveJobTrace(move_memory, (session, "ReturnValue"), (utterance, "ReturnValue"))
     orders = _dispatch_order(consume, plan, bound, target_memory, ground, waypoints, escort, trace)
+    orders.extend(escort.attach_replacements(orders))
+    from stage1_history_blueprint import attach_post_history
+    orders.extend(attach_post_history(nodes, orders, bound, escort.replacement_tails))
     # Gameplay Tick already gates both key edges on a standalone cockpit.
     tick_sequence = _find_node(graph, 'Name="C3_CheckBothEdges"')
     pulse, pulse_nodes = escort.pulse()

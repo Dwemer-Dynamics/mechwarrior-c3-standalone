@@ -5,8 +5,11 @@ namespace C3;
 internal interface IUtteranceCapture : IDisposable
 {
     bool Expired { get; }
+    bool Interrupted => false;
     Task<byte[]> FinishAsync(CancellationToken cancellation);
 }
+
+internal sealed class CaptureTooLongException() : IOException("The five-second voice input limit was exceeded.") { }
 
 internal sealed class MicrophoneCapture : IUtteranceCapture
 {
@@ -15,10 +18,13 @@ internal sealed class MicrophoneCapture : IUtteranceCapture
     private readonly object _gate = new();
     private readonly TaskCompletionSource<Exception?> _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static readonly TimeSpan MaxMissingAudio = TimeSpan.FromMilliseconds(400);
+    // Allow the final WinMM callbacks and the mailbox poll to straddle the five-second release.
+    // Never keep or decode more than five seconds of PCM.
+    internal static readonly TimeSpan ReleaseDeadline = TimeSpan.FromSeconds(OfflineSpeech.MaxSeconds) +
+        TimeSpan.FromMilliseconds(100);
     private readonly TimeProvider _clock;
     private readonly long _started;
     private bool _closed;
-    private bool _overflow;
 
     public MicrophoneCapture() : this(new WaveInEvent
     {
@@ -45,11 +51,15 @@ internal sealed class MicrophoneCapture : IUtteranceCapture
         }
     }
 
-    public bool Expired => _clock.GetElapsedTime(_started) >= TimeSpan.FromSeconds(OfflineSpeech.MaxSeconds);
+    public bool Expired => _clock.GetElapsedTime(_started) > ReleaseDeadline;
+    public bool Interrupted => _stopped.Task.IsCompleted;
 
     public async Task<byte[]> FinishAsync(CancellationToken cancellation)
     {
         var released = _clock.GetTimestamp();
+        var elapsed = _clock.GetElapsedTime(_started, released);
+        if (elapsed > ReleaseDeadline)
+            throw new CaptureTooLongException();
         lock (_gate)
         {
             if (_stopped.Task.IsCompleted)
@@ -64,9 +74,9 @@ internal sealed class MicrophoneCapture : IUtteranceCapture
             // A resumed device can have a fresh final buffer despite missing part of the order.
             // Count audio after WinMM drains queued buffers so delayed callbacks still count.
             var delivered = TimeSpan.FromSeconds((double)_buffer.Length / _input.WaveFormat.AverageBytesPerSecond);
-            if (!_overflow && _clock.GetElapsedTime(_started, released) - delivered > MaxMissingAudio)
+            if (elapsed - delivered > MaxMissingAudio)
                 throw new IOException("Microphone input was interrupted during the recording.");
-            return _overflow ? [] : _buffer.ToArray();
+            return _buffer.ToArray();
         }
     }
 
@@ -76,10 +86,8 @@ internal sealed class MicrophoneCapture : IUtteranceCapture
         {
             if (_closed)
                 return;
-            if (_buffer.Length + data.BytesRecorded > OfflineSpeech.MaxPcmBytes)
-                _overflow = true;
-            if (!_overflow)
-                _buffer.Write(data.Buffer, 0, data.BytesRecorded);
+            var remaining = OfflineSpeech.MaxPcmBytes - (int)_buffer.Length;
+            _buffer.Write(data.Buffer, 0, Math.Min(remaining, data.BytesRecorded));
         }
     }
 

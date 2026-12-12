@@ -1,5 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Compression;
-using System.Text.Json;
 
 namespace C3.Lifecycle;
 
@@ -7,14 +8,15 @@ internal static class VoiceDiagnostics
 {
     private static readonly string[] RuntimeLogs =
     [
-        "lifecycle.log", "lifecycle.log.previous",
-        "order-timing.jsonl", "order-timing.previous.jsonl",
-        "move-jobs.jsonl", "move-jobs.previous.jsonl"
+        "lifecycle.log.previous", "lifecycle.log",
+        "order-timing.previous.jsonl", "order-timing.jsonl",
+        "move-jobs.previous.jsonl", "move-jobs.jsonl"
     ];
     private static readonly string[] TranscriptLogs = ["speech-intent.jsonl", "speech-intent.previous.jsonl"];
 
-    internal static int Run(string saved, string[] args)
+    internal static int Run(string localAppData, string[] args)
     {
+        var saved = VoiceInstallation.SavedDirectory(localAppData);
         var mailbox = Path.Combine(saved, "C3Voice");
         var setting = Path.Combine(mailbox, VoiceInstallation.TranscriptSetting);
         try
@@ -31,12 +33,18 @@ internal static class VoiceDiagnostics
                     return 0;
                 case ["collect", ..]:
                     var includeTranscripts = args.Length > 1 && args[1] == "--include-transcripts";
-                    var outputArgs = args[(includeTranscripts ? 2 : 1)..];
+                    var show = args is ["collect", "--show"];
+                    var outputArgs = args[(includeTranscripts || show ? 2 : 1)..];
                     if (outputArgs.Length > 1)
                         return 2;
                     var destination = outputArgs.Length == 1 ? outputArgs[0] :
                         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    return Collect(saved, mailbox, destination, includeTranscripts);
+                    if (!Directory.Exists(destination))
+                        return 1;
+                    var archive = Collect(localAppData, saved, mailbox, destination, includeTranscripts);
+                    if (show)
+                        ShowArchive(archive);
+                    return 0;
                 default:
                     return 2;
             }
@@ -47,12 +55,13 @@ internal static class VoiceDiagnostics
         }
     }
 
-    private static int Collect(string saved, string mailbox, string destination, bool includeTranscripts)
+    private static string Collect(string localAppData, string saved, string mailbox, string destination,
+        bool includeTranscripts)
     {
-        if (!Directory.Exists(destination))
-            return 1;
+        var report = new VoiceReport();
         var logs = RuntimeLogs.Select(name => Path.Combine(mailbox, name))
-            .Append(Path.Combine(saved, "C3-bridge-started.txt"));
+            .Append(Path.Combine(saved, "C3-bridge-started.txt"))
+            .Append(Path.Combine(saved, "C3-voice-launch.txt"));
         if (includeTranscripts)
             logs = logs.Concat(TranscriptLogs.Select(name => Path.Combine(mailbox, name)));
         var archivePath = Path.Combine(destination, $"C3-Report-{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.zip");
@@ -73,17 +82,38 @@ internal static class VoiceDiagnostics
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
                 using (input)
                 using (var entry = archive.CreateEntry(name).Open())
-                    input.CopyTo(entry);
+                {
+                    if (TranscriptLogs.Contains(name))
+                        input.CopyTo(entry);
+                    else
+                    {
+                        report.RecordFile(name, File.GetLastWriteTimeUtc(input.SafeFileHandle));
+                        using var reader = new StreamReader(input);
+                        using var output = new StreamWriter(entry);
+                        while (reader.ReadLine() is { } line)
+                        {
+                            // Older helpers occasionally logged exception paths. Never include
+                            // those paths or a stray intent trace in the ordinary shareable logs.
+                            if (line.Contains(":\\", StringComparison.Ordinal) ||
+                                line.Contains("\"transcript\"", StringComparison.OrdinalIgnoreCase) ||
+                                line.Contains("intent_observation", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            output.WriteLine(line);
+                            report.Read(name, line);
+                        }
+                    }
+                }
                 exported++;
                 transcriptsIncluded |= TranscriptLogs.Contains(name);
             }
             using var receipt = archive.CreateEntry("diagnostics.txt").Open();
             using var writer = new StreamWriter(receipt);
             writer.WriteLine($"Collected UTC {DateTimeOffset.UtcNow:O}");
-            writer.WriteLine($"C3 version {ReadVersion()}");
             writer.WriteLine($"Logs included: {exported}");
             writer.WriteLine($"Whisper transcripts included: {transcriptsIncluded}");
-            return 0;
+            InstallationReport.Write(writer, localAppData, report);
+            report.Write(writer);
+            return archivePath;
         }
         catch
         {
@@ -93,19 +123,16 @@ internal static class VoiceDiagnostics
         }
     }
 
-    private static string ReadVersion()
+    private static void ShowArchive(string path)
     {
         try
         {
-            using var input = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "..", "mod.json"));
-            using var metadata = JsonDocument.Parse(input);
-            return metadata.RootElement.ValueKind == JsonValueKind.Object &&
-                metadata.RootElement.TryGetProperty("version", out var version) &&
-                version.ValueKind == JsonValueKind.String ? version.GetString() ?? "unknown" : "unknown";
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            using var window = Process.Start(new ProcessStartInfo(explorer, $"/select,\"{path}\"") { UseShellExecute = false });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         {
-            return "unknown";
+            // The ZIP was saved successfully even when the shell cannot open the Desktop.
         }
     }
 }

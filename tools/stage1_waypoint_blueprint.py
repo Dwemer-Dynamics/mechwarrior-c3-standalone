@@ -360,7 +360,7 @@ class WaypointCapture:
         location = _location("C3WaypointCurrentPosition", (actor, "ReturnValue"), x + 2650, y + 410)
         distance = _distance("C3WaypointPositionChange", (location, "ReturnValue"), (point, "Value"), x + 2930, y + 430)
         same_point, unchanged = _compare("C3WaypointPointUnchanged", "LessEqual_FloatFloat",
-                                         (distance, "ReturnValue"), "0.01", x + 3200, y + 210)
+                                         (distance, "ReturnValue"), "200.0", x + 3200, y + 210)
         still_listed.connect("then", unchanged, "execute")
         return unchanged, point, [*nodes, *guards, objective, *checks, cast, indicators, contains,
                                   actor, actor_valid, same, widget, has_widget, widget_gate, label,

@@ -7,7 +7,7 @@ internal static class Program
         var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (args is ["diagnostics", ..])
-            return VoiceDiagnostics.Run(VoiceInstallation.SavedDirectory(localAppData), args[1..]);
+            return VoiceDiagnostics.Run(localAppData, args[1..]);
         if (args is not ["game-session"])
             return 2;
 
@@ -30,7 +30,10 @@ internal static class Program
         }
         catch (Exception error)
         {
-            VoiceInstallation.LogFailure(error.Message);
+            // Diagnostics are shareable. Avoid exporting the player's filesystem paths.
+            VoiceInstallation.LogFailure(localAppData, error is InvalidOperationException
+                ? "Startup failed. Check the MW5Mercs\\Mods\\MechWarriorC3\\Speech installation path."
+                : $"Startup failed ({error.GetType().Name}).");
             return 1;
         }
     }

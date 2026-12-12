@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import time
+from uuid import uuid4
 from zipfile import ZipFile
 
 
@@ -52,14 +54,15 @@ def wait_for(condition, label, timeout=25):
     raise AssertionError(f"Timed out waiting for {label}")
 
 
-def run_checks(package, work):
+def run_checks(package, work, cpu_only=False):
     work.mkdir(parents=True)
     mw5 = work / "Retail Fixture/MW5Mercs"
     appdata = work / "Local App Data"
     log = appdata / "MW5Mercs/Saved/C3Voice/lifecycle.log"
     mods = mw5 / "Mods"
     installed = mods / MOD
-    shutil.copytree(package, installed, copy_function=os.link)
+    shutil.copytree(package, installed, copy_function=os.link,
+                    ignore=shutil.ignore_patterns("vulkan") if cpu_only else None)
     correct = mw5 / "Binaries/Win64" / IMAGE
     other = work / "Wrong Game" / IMAGE
     for path in (correct, other):
@@ -103,7 +106,7 @@ def run_checks(package, work):
     checks = []
     try:
         configure(True)
-        decoy = start_retail(other)
+        decoy = start_retail(other, duration=180)
         assert start_session().wait(timeout=5) == 0
         assert decoy.poll() is None and not START.search(read_log())
         checks.append("Without a matching game, the packaged session host exited and never started voice.")
@@ -117,16 +120,41 @@ def run_checks(package, work):
         game.wait(timeout=5)
 
         configure(True)
+        (mods / "modlist.json").rename(work / "initial-modlist.json")
         offset = len(read_log())
-        game = start_retail(duration=13)
-        session = start_session()
+        game = start_retail(duration=18)
+        with (log.parent / "helper.lock").open("ab"):
+            session = start_session()
+            wait_for(lambda: "Waiting for enabled status" in read_log()[offset:], "transient missing modlist")
+            (mods / "modlist.json").write_text('{"modStatus":', encoding="utf-8")
+            time.sleep(0.7)
+            assert session.poll() is None and not START.search(read_log()[offset:])
+            configure(True)
+            wait_for(lambda: "Another listener owns" in read_log()[offset:], "exclusive manual listener lock")
+            assert not START.search(read_log()[offset:])
         first = started(game, offset)
+        assert "Listener lock released." in read_log()[offset:]
+        checks.append("Missing and partial mod status recovered. The host waited for a manual listener to release its lock.")
         vulkan_available = VULKAN_MODEL in read_log()[offset:]
+        assert not (cpu_only and vulkan_available)
         assert vulkan_available or CPU_MODEL in read_log()[offset:]
         assert TRANSCRIPT_ENABLED not in read_log()[offset:]
         assert start_session().wait(timeout=5) == 0
         assert sum(int(parent) == game.pid for _, parent in START.findall(read_log()[offset:])) == 1
-        assert game.wait(timeout=18) == 0
+        active = work / "Active Report"
+        active.mkdir()
+        assert subprocess.run([str(launcher), "diagnostics", "collect", str(active)],
+                              env={**os.environ, "LOCALAPPDATA": str(appdata)}, timeout=8).returncode == 0
+        with ZipFile(next(active.glob("C3-Report-*.zip"))) as bundle:
+            summary = bundle.read("diagnostics.txt").decode("utf-8")
+            backend = "Vulkan / Small" if vulkan_available else "CPU / Base"
+            assert f"Running helper {first} (report copy)" in summary and f"backend {backend}" in summary
+            assert "Last recorded startup: ready" in summary and "Last recorded helper version: unknown" not in summary
+            assert "Running MW5 uses this Mods folder" in summary
+            assert hashlib.sha256((installed / "Paks/MechWarriorC3.pak").read_bytes()).hexdigest() in summary
+            assert str(work) not in summary
+        checks.append("A live report matched the helper process, backend, mod folder and pak digest without local paths.")
+        assert game.wait(timeout=22) == 0
         assert session.wait(timeout=8) == 0 and not running(first)
         assert f"Voice helper {first} stopped (0)." in read_log()
         checks.append("A game launched one helper. A repeat launch was ignored, and normal exit stopped both processes.")
@@ -209,6 +237,7 @@ def run_checks(package, work):
         with ZipFile(empty) as bundle:
             assert bundle.namelist() == ["diagnostics.txt"]
             assert b"Logs included: 0" in bundle.read("diagnostics.txt")
+            assert b"No runtime logs found" in bundle.read("diagnostics.txt")
         checks.append("A startup failure with no C3 logs still produced a report.")
         (log.parent / "speech-intent.jsonl").write_text('{"transcript":"fixture only"}\n', encoding="utf-8")
         (log.parent / "request.json").write_text('{"snapshot":"must not be bundled"}\n', encoding="utf-8")
@@ -228,6 +257,8 @@ def run_checks(package, work):
                               env={**os.environ, "LOCALAPPDATA": str(appdata)}, timeout=5).returncode == 0
         assert not (log.parent / "trace-intent.enabled").exists()
         checks.append("Transcript capture was opt-in. The collector included only selected diagnostics and excluded audio and snapshots.")
+        check_summary(work, launcher)
+        checks.append("The summary joined dashed IDs, separated posted slots and movement, and flagged stale and partial logs.")
     finally:
         configure(False)
         for process in sessions:
@@ -243,12 +274,53 @@ def run_checks(package, work):
     return checks
 
 
+def check_summary(work, launcher):
+    local = work / "Report Fixture"
+    mailbox = local / "MW5Mercs/Saved/C3Voice"
+    mailbox.mkdir(parents=True)
+    first, second, third, fourth, session = (uuid4() for _ in range(5))
+    (mailbox.parent / "C3-voice-launch.txt").write_text("missingHost", encoding="utf-8")
+
+    def event(utterance, phase, **fields):
+        return dict(session=session.hex.upper(), utterance=utterance.hex, phase=phase, **fields)
+
+    timing = [event(first, "committed"), event(first, "nativePosted", requestedRecipients=[2, 3], recipient=2),
+              event(second, "gameRejected", reason="noEligibleModeChange"),
+              event(third, "replyMatched", reason="unsupportedCommand"), event(fourth, "committed")]
+    (mailbox / "order-timing.jsonl").write_text("\n".join(map(json.dumps, timing)) + '\n{"truncated":', encoding="utf-8")
+    rows = []
+    for identifier, state in ((first, "decoded"), (fourth, "tooQuiet")):
+        row = dict(activity="speech_order", session=str(session), utterance=str(identifier), audioState=state)
+        rows.append("2026-01-01T00:00:00Z " + json.dumps(row))
+    rows.append('2026-01-01T00:00:00Z {"transcript":"must stay private"}')
+    (mailbox / "lifecycle.log").write_text("\n".join(rows), encoding="utf-8")
+    moves = []
+    for phase, x in (("posted", 0), ("assigned", 10), ("progress", 220)):
+        members = [dict(squadMemberId=slot, pawn=f"pawn-{slot}", job="MWJob_GoToLocation",
+                        position=dict(x=x, y=0, z=0)) for slot in (2, 3)]
+        moves.append(dict(phase=phase, lance=members, move=dict(session=str(session), utterance=str(first), recipientIds=[2])))
+    (mailbox / "move-jobs.jsonl").write_text("\n".join(map(json.dumps, moves)), encoding="utf-8")
+    for path in mailbox.iterdir():
+        old = time.time() - 48 * 3600
+        os.utime(path, (old, old))
+    assert subprocess.run([str(launcher), "diagnostics", "collect", str(local)],
+                          env={**os.environ, "LOCALAPPDATA": str(local)}, timeout=8).returncode == 0
+    with ZipFile(next(local.glob("C3-Report-*.zip"))) as bundle:
+        assert b"must stay private" not in bundle.read("lifecycle.log")
+        summary = bundle.read("diagnostics.txt").decode("utf-8")
+        for expected in ("Stale logs", "missingHost", "Distinct releases: 4", "Incomplete or unreadable event lines: 1",
+                         "No speech: 1", "Native post: 1", "No change: 1", "Refused: 1", "unsupportedCommand",
+                         "requested=2,3  posted=2  move job observed=2  movement=2"):
+            assert expected in summary, (expected, summary)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("work", type=Path)
+    parser.add_argument("--cpu-only", action="store_true", help="Omit Vulkan from the disposable package copy.")
     args = parser.parse_args()
-    for check in run_checks(args.package.resolve(), args.work.resolve()):
+    for check in run_checks(args.package.resolve(), args.work.resolve(), args.cpu_only):
         print(check)
 
 

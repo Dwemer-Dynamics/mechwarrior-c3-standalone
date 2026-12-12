@@ -18,7 +18,9 @@ shared by two pilots, address the pilot by their Alpha slot.
 
 MW5 starts the offline voice helper when the mission initializes. Both
 C3 processes exit with the game. The speech runtime uses Small English
-on Vulkan and Base English on CPU as a fallback.
+on Vulkan and Base English on CPU as a fallback. Wait for the helper
+to finish starting. Keep each order within five seconds. If a device
+disconnects, reconnect it, then press again to start a new recording.
 
 When replacing the earlier watcher preview, run that preview's Disable
 Automatic Voice.cmd once and close any manually started C3 voice helper.
@@ -27,7 +29,10 @@ Exit MW5 before replacing or removing the mod folder.
 Reporting a voice problem
 
 Double-click C3 Diagnostics.cmd in this mod folder. It creates a
-C3-Report ZIP on your Windows desktop. Attach the ZIP to your report
+C3-Report ZIP on your Windows desktop and selects it in File Explorer.
+Read diagnostics.txt inside for the installation, startup and order
+summary. The standard report excludes recordings, battle snapshots
+and transcripts. Attach the ZIP to your report
 in the Dwemer Dynamics C3 Discord channel and include what you said
 and what you expected to happen.
 https://discord.com/channels/1109612896482246826/1578193567757901935
